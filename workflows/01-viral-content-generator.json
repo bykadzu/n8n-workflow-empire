@@ -1,0 +1,400 @@
+{
+  "name": "🚀 Viral Content Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "trigger-node",
+      "name": "Trigger Every 30min",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.twitter.com/2/trends/place/1",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "twitterOAuth2Api",
+        "options": {}
+      },
+      "id": "get-trending-topics",
+      "name": "Get Trending Topics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4"
+            },
+            {
+              "name": "messages",
+              "value": "=[{\"role\": \"system\", \"content\": \"You are a viral content creator. Create highly engaging, shareable content that triggers emotional responses and encourages viral sharing. Use psychological triggers like curiosity gaps, social proof, FOMO, controversy (ethical), humor, and surprise. Include specific viral hooks and call-to-actions.\"}, {\"role\": \"user\", \"content\": \"Create 5 viral content pieces based on these trending topics: {{ $json.trends }}. For each piece, include: 1) Hook/Headline 2) Main content 3) Visual description 4) Platform-specific versions (Twitter, Instagram, TikTok, LinkedIn) 5) Viral triggers used 6) Expected engagement rate. Make it EXTREMELY shareable and viral-worthy.\"}]"
+            },
+            {
+              "name": "max_tokens",
+              "value": 2000
+            },
+            {
+              "name": "temperature",
+              "value": 0.9
+            }
+          ]
+        }
+      },
+      "id": "generate-viral-content",
+      "name": "Generate Viral Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Viral Content Processor & Optimizer\nconst items = $input.all();\nconst processedContent = [];\n\nfor (const item of items) {\n  const content = JSON.parse(item.json.choices[0].message.content);\n  \n  // Add viral scoring\n  content.forEach(piece => {\n    piece.viralScore = calculateViralScore(piece);\n    piece.optimalPostingTime = getOptimalTime(piece.platform);\n    piece.hashtags = generateViralHashtags(piece.topic);\n    piece.emotionalTriggers = analyzeEmotionalTriggers(piece.content);\n    piece.shareabilityFactors = getShareabilityFactors(piece);\n    piece.competitorAnalysis = getCompetitorInsights(piece.topic);\n  });\n  \n  processedContent.push(...content);\n}\n\nfunction calculateViralScore(piece) {\n  let score = 0;\n  \n  // Emotional trigger scoring\n  if (piece.content.includes('shocking') || piece.content.includes('unbelievable')) score += 20;\n  if (piece.content.includes('secret') || piece.content.includes('hidden')) score += 15;\n  if (piece.content.includes('everyone') || piece.content.includes('nobody')) score += 10;\n  \n  // Curiosity gap scoring\n  if (piece.hook.includes('...') || piece.hook.includes('wait until')) score += 25;\n  if (piece.hook.includes('you won\\'t believe') || piece.hook.includes('this will')) score += 20;\n  \n  // Social proof scoring\n  if (piece.content.includes('millions') || piece.content.includes('everyone')) score += 15;\n  \n  // FOMO scoring\n  if (piece.content.includes('limited') || piece.content.includes('exclusive')) score += 10;\n  \n  return Math.min(score, 100);\n}\n\nfunction getOptimalTime(platform) {\n  const now = new Date();\n  const times = {\n    'twitter': ['9:00', '13:00', '17:00', '20:00'],\n    'instagram': ['11:00', '14:00', '17:00', '19:00'],\n    'tiktok': ['6:00', '10:00', '19:00', '22:00'],\n    'linkedin': ['8:00', '12:00', '17:00']\n  };\n  \n  return times[platform.toLowerCase()] || times.twitter;\n}\n\nfunction generateViralHashtags(topic) {\n  const base = ['#viral', '#trending', '#fyp', '#explore'];\n  const topicSpecific = topic.toLowerCase().split(' ').map(word => `#${word}`);\n  return [...base, ...topicSpecific.slice(0, 6)].join(' ');\n}\n\nfunction analyzeEmotionalTriggers(content) {\n  const triggers = [];\n  if (content.match(/wow|amazing|incredible|unbelievable/i)) triggers.push('awe');\n  if (content.match(/shocking|devastating|terrible/i)) triggers.push('outrage');\n  if (content.match(/funny|hilarious|lol/i)) triggers.push('humor');\n  if (content.match(/sad|heartbreaking|touching/i)) triggers.push('sadness');\n  if (content.match(/inspiring|motivational|success/i)) triggers.push('inspiration');\n  return triggers;\n}\n\nfunction getShareabilityFactors(piece) {\n  return {\n    curiosityGap: piece.hook.includes('...') || piece.hook.includes('wait'),\n    emotionalIntensity: piece.emotionalTriggers.length,\n    socialProof: piece.content.includes('million') || piece.content.includes('everyone'),\n    controversy: piece.content.includes('unpopular') || piece.content.includes('truth'),\n    personalRelevance: piece.content.includes('you') || piece.content.includes('your'),\n    practicalValue: piece.content.includes('how to') || piece.content.includes('tips')\n  };\n}\n\nfunction getCompetitorInsights(topic) {\n  return {\n    saturationLevel: 'medium', // Would connect to real API\n    trendingDirection: 'up',\n    bestPerformingFormat: 'video',\n    averageEngagement: '5.2%'\n  };\n}\n\nreturn processedContent.map(content => ({ json: content }));"
+      },
+      "id": "process-viral-content",
+      "name": "Process & Score Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "filter-high-viral-score",
+              "leftValue": "={{ $json.viralScore }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-viral-content",
+      "name": "Filter High Viral Score (70+)",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.replicate.com/v1/predictions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "replicateApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "version",
+              "value": "stability-ai/sdxl:39ed52f2a78e934b3ba6e2a89f5b1c712de7dfea535525255b1aa35c5565e08b"
+            },
+            {
+              "name": "input",
+              "value": "={\"prompt\": \"{{ $json.visualDescription }}, viral social media style, high engagement, trending aesthetic, professional quality, eye-catching colors\", \"width\": 1024, \"height\": 1024, \"num_inference_steps\": 20}"
+            }
+          ]
+        }
+      },
+      "id": "generate-viral-visuals",
+      "name": "Generate Viral Visuals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "tweet",
+        "text": "={{ $json.platforms.twitter.content }}",
+        "additionalFields": {
+          "media_ids": "={{ $('Generate Viral Visuals').item.json.output[0] }}"
+        }
+      },
+      "id": "post-to-twitter",
+      "name": "Post to Twitter",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "uploadPhoto",
+        "binaryData": false,
+        "url": "={{ $('Generate Viral Visuals').item.json.output[0] }}",
+        "caption": "={{ $json.platforms.instagram.content }} {{ $json.hashtags }}",
+        "additionalFields": {}
+      },
+      "id": "post-to-instagram",
+      "name": "Post to Instagram",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "create",
+        "text": "={{ $json.platforms.linkedin.content }}",
+        "additionalFields": {
+          "visibility": "PUBLIC"
+        }
+      },
+      "id": "post-to-linkedin",
+      "name": "Post to LinkedIn",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1viral-content-analytics",
+        "sheetName": "Viral Content Log",
+        "columnMappings": {
+          "mappings": [
+            {
+              "column": "Timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "column": "Content Type",
+              "value": "={{ $json.type }}"
+            },
+            {
+              "column": "Viral Score",
+              "value": "={{ $json.viralScore }}"
+            },
+            {
+              "column": "Trending Topic",
+              "value": "={{ $json.topic }}"
+            },
+            {
+              "column": "Hook",
+              "value": "={{ $json.hook }}"
+            },
+            {
+              "column": "Emotional Triggers",
+              "value": "={{ $json.emotionalTriggers.join(', ') }}"
+            },
+            {
+              "column": "Expected Engagement",
+              "value": "={{ $json.expectedEngagement }}"
+            },
+            {
+              "column": "Platforms Posted",
+              "value": "Twitter, Instagram, LinkedIn"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "log-analytics",
+      "name": "Log to Analytics",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1600,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger Every 30min": {
+      "main": [
+        [
+          {
+            "node": "Get Trending Topics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Trending Topics": {
+      "main": [
+        [
+          {
+            "node": "Generate Viral Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Viral Content": {
+      "main": [
+        [
+          {
+            "node": "Process & Score Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process & Score Content": {
+      "main": [
+        [
+          {
+            "node": "Filter High Viral Score (70+)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High Viral Score (70+)": {
+      "main": [
+        [
+          {
+            "node": "Generate Viral Visuals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Viral Visuals": {
+      "main": [
+        [
+          {
+            "node": "Post to Twitter",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post to Instagram",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post to LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Twitter": {
+      "main": [
+        [
+          {
+            "node": "Log to Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Instagram": {
+      "main": [
+        [
+          {
+            "node": "Log to Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Log to Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "viral-content",
+      "name": "viral-content"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

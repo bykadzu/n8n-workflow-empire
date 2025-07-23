@@ -1,0 +1,414 @@
+{
+  "name": "🔥 Engagement Amplifier",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "trigger-engagement",
+      "name": "Monitor Every 5min",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "searchTweets",
+        "searchText": "=(viral OR trending OR breaking) -is:retweet",
+        "returnAll": false,
+        "limit": 50,
+        "additionalFields": {
+          "includeRetweets": false,
+          "includeReplies": false
+        }
+      },
+      "id": "find-viral-tweets",
+      "name": "Find Viral Potential Tweets",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [400, 200]
+    },
+    {
+      "parameters": {
+        "url": "https://graph.instagram.com/me/media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "instagramBasicDisplayApi",
+        "qs": {
+          "fields": "id,caption,like_count,comments_count,timestamp,media_url",
+          "limit": 25
+        }
+      },
+      "id": "find-viral-instagram",
+      "name": "Find Viral Instagram Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.linkedin.com/v2/shares",
+        "authentication": "oAuth2",
+        "qs": {
+          "count": 20,
+          "start": 0
+        }
+      },
+      "id": "find-viral-linkedin",
+      "name": "Find Viral LinkedIn Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Viral Potential Calculator\nconst items = $input.all();\nconst scoredPosts = [];\n\nfor (const item of items) {\n  const post = item.json;\n  const viralScore = calculateViralPotential(post);\n  \n  if (viralScore >= 75) {\n    scoredPosts.push({\n      ...post,\n      viralPotential: viralScore,\n      platform: detectPlatform(post),\n      engagementStrategy: getEngagementStrategy(post, viralScore),\n      optimalActions: getOptimalActions(post),\n      timeToAct: calculateTimeWindow(post)\n    });\n  }\n}\n\nfunction calculateViralPotential(post) {\n  let score = 0;\n  \n  // Engagement velocity scoring\n  const timeSincePost = (Date.now() - new Date(post.created_at || post.timestamp)) / (1000 * 60); // minutes\n  const engagementRate = (post.like_count + post.retweet_count + post.comment_count) / Math.max(timeSincePost, 1);\n  \n  if (engagementRate > 10) score += 30;\n  else if (engagementRate > 5) score += 20;\n  else if (engagementRate > 2) score += 10;\n  \n  // Content analysis scoring\n  const text = post.text || post.caption || '';\n  \n  // Viral keywords\n  if (text.match(/breaking|urgent|shocking|unbelievable|viral|trending/i)) score += 25;\n  if (text.match(/everyone|nobody|always|never|first time|last time/i)) score += 15;\n  if (text.match(/secret|hidden|truth|exposed|leaked/i)) score += 20;\n  \n  // Emotional triggers\n  if (text.match(/amazing|incredible|wow|omg|wtf/i)) score += 15;\n  if (text.match(/sad|heartbreaking|devastating|tragic/i)) score += 10;\n  if (text.match(/inspiring|motivational|hope|success/i)) score += 10;\n  \n  // Social proof indicators\n  if (text.match(/million|thousand|everyone|most people/i)) score += 10;\n  \n  // Controversy indicators\n  if (text.match(/controversial|unpopular opinion|hot take|debate/i)) score += 15;\n  \n  // Call to action\n  if (text.match(/share|retweet|comment|tag|tell|thoughts/i)) score += 10;\n  \n  return Math.min(score, 100);\n}\n\nfunction detectPlatform(post) {\n  if (post.id_str || post.tweet_id) return 'twitter';\n  if (post.media_url) return 'instagram';\n  if (post.activity) return 'linkedin';\n  return 'unknown';\n}\n\nfunction getEngagementStrategy(post, score) {\n  const strategies = [];\n  \n  if (score >= 90) {\n    strategies.push('immediate_amplification', 'influencer_network_activation', 'paid_boost');\n  } else if (score >= 80) {\n    strategies.push('community_engagement', 'strategic_sharing', 'comment_seeding');\n  } else {\n    strategies.push('organic_engagement', 'targeted_responses');\n  }\n  \n  return strategies;\n}\n\nfunction getOptimalActions(post) {\n  return {\n    like: true,\n    share: true,\n    comment: generateViralComment(post),\n    tag_influencers: getRelevantInfluencers(post),\n    cross_platform_share: true,\n    paid_promotion: post.viralPotential > 85\n  };\n}\n\nfunction generateViralComment(post) {\n  const templates = [\n    \"This is exactly what everyone needs to see right now! 🔥\",\n    \"The accuracy of this is unreal... everyone should know this!\",\n    \"Plot twist: this changes everything we thought we knew 🤯\",\n    \"Wait until people realize what this actually means...\",\n    \"This deserves to go viral. Period. 💯\",\n    \"The implications of this are HUGE. Sharing everywhere!\",\n    \"Why isn't everyone talking about this?! 🚨\"\n  ];\n  \n  return templates[Math.floor(Math.random() * templates.length)];\n}\n\nfunction getRelevantInfluencers(post) {\n  // This would connect to an influencer database\n  return ['@influencer1', '@viral_expert', '@trending_now'];\n}\n\nfunction calculateTimeWindow(post) {\n  const timeSincePost = (Date.now() - new Date(post.created_at || post.timestamp)) / (1000 * 60);\n  \n  if (timeSincePost < 30) return 'immediate'; // First 30 minutes\n  if (timeSincePost < 120) return 'urgent'; // First 2 hours\n  if (timeSincePost < 360) return 'standard'; // First 6 hours\n  return 'late'; // After 6 hours\n}\n\nreturn scoredPosts.map(post => ({ json: post }));"
+      },
+      "id": "analyze-viral-potential",
+      "name": "Analyze Viral Potential",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "high-viral-potential",
+              "leftValue": "={{ $json.timeToAct }}",
+              "rightValue": "late",
+              "operator": {
+                "type": "string",
+                "operation": "notEqual"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-actionable",
+      "name": "Filter Actionable Posts",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "operation": "like",
+        "tweetId": "={{ $json.id }}"
+      },
+      "id": "like-viral-tweet",
+      "name": "Like Viral Tweet",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1000, 200]
+    },
+    {
+      "parameters": {
+        "operation": "retweet",
+        "tweetId": "={{ $json.id }}"
+      },
+      "id": "retweet-viral",
+      "name": "Retweet with Comment",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1000, 250]
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "tweetId": "={{ $json.id }}",
+        "text": "={{ $json.optimalActions.comment }}"
+      },
+      "id": "comment-viral",
+      "name": "Strategic Comment",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://graph.instagram.com/{{ $json.id }}/likes",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "instagramBasicDisplayApi",
+        "method": "POST"
+      },
+      "id": "like-instagram",
+      "name": "Like Instagram Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 350]
+    },
+    {
+      "parameters": {
+        "url": "https://graph.instagram.com/{{ $json.id }}/comments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "instagramBasicDisplayApi",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ $json.optimalActions.comment }}"
+            }
+          ]
+        }
+      },
+      "id": "comment-instagram",
+      "name": "Comment on Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "text": "🔥 VIRAL ALERT: {{ $json.text || $json.caption }} \\n\\nThis is exactly the kind of content that changes the game! Everyone needs to see this. \\n\\n#ViralContent #Trending #MustSee",
+        "additionalFields": {
+          "visibility": "PUBLIC"
+        }
+      },
+      "id": "amplify-linkedin",
+      "name": "Amplify on LinkedIn",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Influencer Network Activation\nconst items = $input.all();\nconst activations = [];\n\nfor (const item of items) {\n  const post = item.json;\n  \n  if (post.viralPotential >= 85) {\n    // Activate premium influencer network\n    activations.push({\n      action: 'premium_network_activation',\n      post_id: post.id,\n      platform: post.platform,\n      viral_score: post.viralPotential,\n      influencers_to_notify: post.optimalActions.tag_influencers,\n      message: generateInfluencerMessage(post),\n      urgency: post.timeToAct,\n      expected_reach: calculateExpectedReach(post.viralPotential)\n    });\n  }\n}\n\nfunction generateInfluencerMessage(post) {\n  return `🚨 VIRAL OPPORTUNITY DETECTED 🚨\\n\\nPost: ${post.text || post.caption}\\nViral Score: ${post.viralPotential}/100\\nTime Window: ${post.timeToAct}\\n\\nThis has massive viral potential - perfect for amplification!`;\n}\n\nfunction calculateExpectedReach(score) {\n  if (score >= 95) return '1M+ reach';\n  if (score >= 90) return '500K+ reach';\n  if (score >= 85) return '100K+ reach';\n  return '50K+ reach';\n}\n\nreturn activations.map(activation => ({ json: activation }));"
+      },
+      "id": "activate-influencers",
+      "name": "Activate Influencer Network",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1engagement-analytics",
+        "sheetName": "Viral Amplification Log",
+        "columnMappings": {
+          "mappings": [
+            {
+              "column": "Timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "column": "Post ID",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "column": "Platform",
+              "value": "={{ $json.platform }}"
+            },
+            {
+              "column": "Viral Score",
+              "value": "={{ $json.viralPotential }}"
+            },
+            {
+              "column": "Actions Taken",
+              "value": "Like, Share, Comment, Amplify"
+            },
+            {
+              "column": "Time Window",
+              "value": "={{ $json.timeToAct }}"
+            },
+            {
+              "column": "Engagement Strategy",
+              "value": "={{ $json.engagementStrategy.join(', ') }}"
+            }
+          ]
+        }
+      },
+      "id": "log-amplification",
+      "name": "Log Amplification Actions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1600, 300]
+    }
+  ],
+  "connections": {
+    "Monitor Every 5min": {
+      "main": [
+        [
+          {
+            "node": "Find Viral Potential Tweets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Find Viral Instagram Posts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Find Viral LinkedIn Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Viral Potential Tweets": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Viral Instagram Posts": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Viral LinkedIn Posts": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Viral Potential": {
+      "main": [
+        [
+          {
+            "node": "Filter Actionable Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Actionable Posts": {
+      "main": [
+        [
+          {
+            "node": "Like Viral Tweet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retweet with Comment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Strategic Comment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Like Instagram Post",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Comment on Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Like Viral Tweet": {
+      "main": [
+        [
+          {
+            "node": "Amplify on LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retweet with Comment": {
+      "main": [
+        [
+          {
+            "node": "Amplify on LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strategic Comment": {
+      "main": [
+        [
+          {
+            "node": "Activate Influencer Network",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Amplify on LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Log Amplification Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activate Influencer Network": {
+      "main": [
+        [
+          {
+            "node": "Log Amplification Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "engagement-amplifier",
+      "name": "engagement-amplifier"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

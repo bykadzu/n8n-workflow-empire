@@ -1,0 +1,411 @@
+{
+  "name": "🎬 Viral Video Factory",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "video-trigger",
+      "name": "Generate Videos Every 2h",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1viral-content-analytics",
+        "sheetName": "Top Performing Content",
+        "options": {
+          "range": "A1:H20"
+        }
+      },
+      "id": "get-top-content",
+      "name": "Get Top Performing Content",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Video Concept Generator\nconst items = $input.all();\nconst videoConcepts = [];\n\nfor (const item of items) {\n  const content = item.json;\n  \n  // Skip header row\n  if (content['Content Type'] === 'Content Type') continue;\n  \n  const concept = {\n    sourceContent: content,\n    videoType: determineVideoType(content),\n    hook: generateVideoHook(content),\n    script: generateVideoScript(content),\n    visualStyle: determineVisualStyle(content),\n    soundStrategy: determineSoundStrategy(content),\n    viralElements: identifyViralElements(content),\n    duration: calculateOptimalDuration(content),\n    callToAction: generateCTA(content),\n    platforms: ['tiktok', 'instagram', 'youtube_shorts'],\n    expectedViralScore: calculateVideoViralScore(content)\n  };\n  \n  videoConcepts.push(concept);\n}\n\nfunction determineVideoType(content) {\n  const contentText = (content['Hook'] || '').toLowerCase();\n  \n  if (contentText.includes('tutorial') || contentText.includes('how to')) return 'tutorial';\n  if (contentText.includes('reaction') || contentText.includes('response')) return 'reaction';\n  if (contentText.includes('behind') || contentText.includes('secret')) return 'behind_scenes';\n  if (contentText.includes('vs') || contentText.includes('compared')) return 'comparison';\n  if (contentText.includes('transform') || contentText.includes('before')) return 'transformation';\n  if (contentText.includes('challenge') || contentText.includes('trend')) return 'challenge';\n  if (contentText.includes('story') || contentText.includes('time')) return 'story_time';\n  \n  return 'viral_moment';\n}\n\nfunction generateVideoHook(content) {\n  const hooks = {\n    'tutorial': [\n      'POV: You finally learn the secret everyone's been hiding',\n      'This tutorial will change your life in 60 seconds',\n      'I wish someone told me this sooner...'\n    ],\n    'reaction': [\n      'My jaw DROPPED when I saw this...',\n      'I can\\'t believe this is real',\n      'Wait until you see what happens next'\n    ],\n    'behind_scenes': [\n      'What they don\\'t want you to know...',\n      'The truth behind {{ content.topic }}',\n      'Industry secrets EXPOSED'\n    ],\n    'viral_moment': [\n      'This is going to break the internet',\n      'You won\\'t believe what just happened',\n      'Plot twist: Everything you thought was wrong'\n    ]\n  };\n  \n  const videoType = determineVideoType(content);\n  const typeHooks = hooks[videoType] || hooks['viral_moment'];\n  return typeHooks[Math.floor(Math.random() * typeHooks.length)];\n}\n\nfunction generateVideoScript(content) {\n  return {\n    intro: '🔥 Viral moment incoming...',\n    setup: `Everyone\\'s talking about ${content['Trending Topic'] || 'this'}`,\n    reveal: `But here\\'s what they\\'re NOT telling you...`,\n    climax: `${content['Hook'] || 'Mind-blowing revelation'}`,\n    resolution: 'This changes EVERYTHING',\n    cta: 'Drop a 🔥 if this blew your mind'\n  };\n}\n\nfunction determineVisualStyle(content) {\n  const styles = [\n    'trending_transition',\n    'text_overlay_dynamic',\n    'split_screen_reveal',\n    'zoom_in_dramatic',\n    'color_pop_effect',\n    'glitch_transition',\n    'neon_aesthetic',\n    'minimalist_bold'\n  ];\n  \n  return styles[Math.floor(Math.random() * styles.length)];\n}\n\nfunction determineSoundStrategy(content) {\n  return {\n    useSound: true,\n    soundType: 'trending_audio',\n    volume: 'medium',\n    effects: ['dramatic_pause', 'buildup', 'climax_drop'],\n    trending: true\n  };\n}\n\nfunction identifyViralElements(content) {\n  return [\n    'trending_hashtags',\n    'popular_format',\n    'emotional_trigger',\n    'shareability_factor',\n    'engagement_bait',\n    'curiosity_gap'\n  ];\n}\n\nfunction calculateOptimalDuration(content) {\n  const baseScore = parseFloat(content['Viral Score']) || 50;\n  \n  if (baseScore >= 90) return '15-30s'; // Ultra viral - keep it short\n  if (baseScore >= 75) return '30-45s'; // High viral potential\n  return '45-60s'; // Standard viral content\n}\n\nfunction generateCTA(content) {\n  const ctas = [\n    'Share this before it gets taken down! 🚨',\n    'Tag someone who needs to see this 👇',\n    'Drop a 🔥 if this changed your perspective',\n    'Save this before you forget! 💾',\n    'Which side are you on? Comment below! 👇',\n    'This is about to go VIRAL - you heard it here first! 🚀'\n  ];\n  \n  return ctas[Math.floor(Math.random() * ctas.length)];\n}\n\nfunction calculateVideoViralScore(content) {\n  let score = parseFloat(content['Viral Score']) || 50;\n  \n  // Video format boost\n  score += 20;\n  \n  // Trending topic boost\n  if (content['Trending Topic']) score += 10;\n  \n  // Emotional trigger boost\n  if (content['Emotional Triggers']) score += 15;\n  \n  return Math.min(score, 100);\n}\n\nreturn videoConcepts.slice(0, 5).map(concept => ({ json: concept }));"
+      },
+      "id": "generate-concepts",
+      "name": "Generate Video Concepts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "high-viral-potential",
+              "leftValue": "={{ $json.expectedViralScore }}",
+              "rightValue": 75,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-high-potential",
+      "name": "Filter High Viral Potential",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.runwayml.com/v1/generate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "runwayApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "prompt",
+              "value": "={{ $json.script.intro }} {{ $json.script.setup }} {{ $json.script.reveal }} - Dynamic viral video with {{ $json.visualStyle }} style, trending aesthetic, high engagement, social media optimized"
+            },
+            {
+              "name": "duration",
+              "value": "={{ $json.duration }}"
+            },
+            {
+              "name": "style",
+              "value": "={{ $json.visualStyle }}"
+            },
+            {
+              "name": "quality",
+              "value": "high"
+            }
+          ]
+        }
+      },
+      "id": "generate-video",
+      "name": "Generate Video with AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 200]
+    },
+    {
+      "parameters": {
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/{{ $env.VOICE_ID }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "elevenLabsApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.script.intro }} {{ $json.script.setup }} {{ $json.script.reveal }} {{ $json.script.climax }} {{ $json.script.resolution }}"
+            },
+            {
+              "name": "voice_settings",
+              "value": "{\"stability\": 0.8, \"similarity_boost\": 0.9, \"style\": 0.7}"
+            }
+          ]
+        }
+      },
+      "id": "generate-voiceover",
+      "name": "Generate AI Voiceover",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Video Assembly & Optimization\nconst items = $input.all();\nconst assembledVideos = [];\n\nfor (const item of items) {\n  const concept = item.json;\n  const videoData = $('Generate Video with AI').item.json;\n  const audioData = $('Generate AI Voiceover').item.json;\n  \n  const assembledVideo = {\n    ...concept,\n    videoUrl: videoData.url || videoData.output_url,\n    audioUrl: audioData.url || audioData.audio_url,\n    finalVideo: combineVideoAudio(videoData, audioData),\n    platformOptimizations: generatePlatformVersions(concept),\n    hashtags: generateTrendingHashtags(concept),\n    captions: generateCaptions(concept),\n    thumbnails: generateThumbnails(concept),\n    postingSchedule: calculateOptimalPostingTimes(concept)\n  };\n  \n  assembledVideos.push(assembledVideo);\n}\n\nfunction combineVideoAudio(video, audio) {\n  return {\n    url: `processed_video_${Date.now()}.mp4`,\n    duration: video.duration || '30s',\n    resolution: '1080x1920', // Vertical for mobile\n    format: 'mp4',\n    optimization: 'mobile_first'\n  };\n}\n\nfunction generatePlatformVersions(concept) {\n  return {\n    tiktok: {\n      resolution: '1080x1920',\n      duration: concept.duration,\n      features: ['trending_effects', 'auto_captions', 'trending_sounds'],\n      caption: `${concept.hook} ${concept.callToAction} #fyp #viral #trending`\n    },\n    instagram: {\n      resolution: '1080x1920',\n      duration: concept.duration,\n      features: ['story_stickers', 'reels_effects', 'music_sync'],\n      caption: `${concept.hook} \\n\\n${concept.callToAction} \\n\\n${generateInstagramHashtags(concept)}`\n    },\n    youtube_shorts: {\n      resolution: '1080x1920',\n      duration: concept.duration,\n      features: ['youtube_music', 'shorts_shelf', 'end_screen'],\n      title: concept.hook,\n      description: `${concept.script.setup} \\n\\n${concept.callToAction}`\n    }\n  };\n}\n\nfunction generateTrendingHashtags(concept) {\n  const base = ['#viral', '#fyp', '#trending', '#foryou'];\n  const typeSpecific = {\n    'tutorial': ['#tutorial', '#howto', '#tips', '#learn'],\n    'reaction': ['#reaction', '#mindblown', '#shocking', '#wow'],\n    'behind_scenes': ['#behindthescenes', '#truth', '#secrets', '#exposed'],\n    'viral_moment': ['#viralmoment', '#breakinginternet', '#epic', '#unreal']\n  };\n  \n  const specific = typeSpecific[concept.videoType] || typeSpecific['viral_moment'];\n  return [...base, ...specific].join(' ');\n}\n\nfunction generateInstagramHashtags(concept) {\n  return '#reels #viral #trending #fyp #explore #viralreels #trending #foryou #explorepage #viralvideo';\n}\n\nfunction generateCaptions(concept) {\n  return {\n    auto_generated: true,\n    style: 'trendy',\n    positioning: 'center',\n    effects: ['fade_in', 'bounce', 'glow'],\n    font: 'modern_bold'\n  };\n}\n\nfunction generateThumbnails(concept) {\n  return {\n    main: `thumbnail_${Date.now()}_main.jpg`,\n    variations: [\n      `thumbnail_${Date.now()}_var1.jpg`,\n      `thumbnail_${Date.now()}_var2.jpg`\n    ],\n    style: 'high_contrast_emotional'\n  };\n}\n\nfunction calculateOptimalPostingTimes(concept) {\n  const now = new Date();\n  \n  return {\n    tiktok: {\n      optimal_times: ['18:00', '21:00', '09:00'],\n      next_post: getNextOptimalTime(now, ['18:00', '21:00', '09:00'])\n    },\n    instagram: {\n      optimal_times: ['11:00', '17:00', '20:00'],\n      next_post: getNextOptimalTime(now, ['11:00', '17:00', '20:00'])\n    },\n    youtube: {\n      optimal_times: ['14:00', '17:00', '20:00'],\n      next_post: getNextOptimalTime(now, ['14:00', '17:00', '20:00'])\n    }\n  };\n}\n\nfunction getNextOptimalTime(now, times) {\n  const today = new Date(now);\n  for (const time of times) {\n    const [hours, minutes] = time.split(':').map(Number);\n    const targetTime = new Date(today.getFullYear(), today.getMonth(), today.getDate(), hours, minutes);\n    \n    if (targetTime > now) {\n      return targetTime.toISOString();\n    }\n  }\n  \n  // If all times have passed today, return first time tomorrow\n  const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);\n  const [hours, minutes] = times[0].split(':').map(Number);\n  return new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), hours, minutes).toISOString();\n}\n\nreturn assembledVideos.map(video => ({ json: video }));"
+      },
+      "id": "assemble-video",
+      "name": "Assemble & Optimize Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.tiktok.com/v1/video/upload",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "tiktokApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "video_url",
+              "value": "={{ $json.finalVideo.url }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $json.platformOptimizations.tiktok.caption }}"
+            },
+            {
+              "name": "privacy_level",
+              "value": "PUBLIC"
+            }
+          ]
+        }
+      },
+      "id": "post-tiktok",
+      "name": "Post to TikTok",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1400, 200]
+    },
+    {
+      "parameters": {
+        "operation": "uploadVideo",
+        "videoUrl": "={{ $json.finalVideo.url }}",
+        "caption": "={{ $json.platformOptimizations.instagram.caption }}",
+        "additionalFields": {
+          "location": "viral_location"
+        }
+      },
+      "id": "post-instagram-reel",
+      "name": "Post Instagram Reel",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [1400, 300]
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "videoUrl": "={{ $json.finalVideo.url }}",
+        "title": "{{ $json.platformOptimizations.youtube_shorts.title }}",
+        "description": "{{ $json.platformOptimizations.youtube_shorts.description }}",
+        "tags": "viral,trending,shorts",
+        "privacyStatus": "public"
+      },
+      "id": "post-youtube-shorts",
+      "name": "Post YouTube Shorts",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [1400, 400]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1viral-video-analytics",
+        "sheetName": "Generated Videos",
+        "columnMappings": {
+          "mappings": [
+            {
+              "column": "Timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "column": "Video Type",
+              "value": "={{ $json.videoType }}"
+            },
+            {
+              "column": "Hook",
+              "value": "={{ $json.hook }}"
+            },
+            {
+              "column": "Expected Viral Score",
+              "value": "={{ $json.expectedViralScore }}"
+            },
+            {
+              "column": "Duration",
+              "value": "={{ $json.duration }}"
+            },
+            {
+              "column": "Visual Style",
+              "value": "={{ $json.visualStyle }}"
+            },
+            {
+              "column": "Platforms Posted",
+              "value": "TikTok, Instagram, YouTube"
+            },
+            {
+              "column": "Video URL",
+              "value": "={{ $json.finalVideo.url }}"
+            }
+          ]
+        }
+      },
+      "id": "log-video",
+      "name": "Log Video Generation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1600, 300]
+    }
+  ],
+  "connections": {
+    "Generate Videos Every 2h": {
+      "main": [
+        [
+          {
+            "node": "Get Top Performing Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Top Performing Content": {
+      "main": [
+        [
+          {
+            "node": "Generate Video Concepts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Video Concepts": {
+      "main": [
+        [
+          {
+            "node": "Filter High Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High Viral Potential": {
+      "main": [
+        [
+          {
+            "node": "Generate Video with AI",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate AI Voiceover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Video with AI": {
+      "main": [
+        [
+          {
+            "node": "Assemble & Optimize Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate AI Voiceover": {
+      "main": [
+        [
+          {
+            "node": "Assemble & Optimize Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble & Optimize Video": {
+      "main": [
+        [
+          {
+            "node": "Post to TikTok",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post Instagram Reel",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post YouTube Shorts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to TikTok": {
+      "main": [
+        [
+          {
+            "node": "Log Video Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Instagram Reel": {
+      "main": [
+        [
+          {
+            "node": "Log Video Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post YouTube Shorts": {
+      "main": [
+        [
+          {
+            "node": "Log Video Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "viral-video-factory",
+      "name": "viral-video-factory"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

@@ -1,0 +1,472 @@
+{
+  "name": "⚡ Trend Hijacker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "trend-scanner",
+      "name": "Scan Trends Every 10min",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.twitter.com/2/trends/place/1",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "twitterOAuth2Api"
+      },
+      "id": "twitter-trends",
+      "name": "Twitter Trending Topics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 200]
+    },
+    {
+      "parameters": {
+        "url": "https://trends.google.com/trends/api/dailytrends",
+        "qs": {
+          "hl": "en-US",
+          "geo": "US",
+          "ns": 15
+        }
+      },
+      "id": "google-trends",
+      "name": "Google Trending Searches",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 280]
+    },
+    {
+      "parameters": {
+        "url": "https://api.reddit.com/r/all/hot.json",
+        "qs": {
+          "limit": 25
+        }
+      },
+      "id": "reddit-trends",
+      "name": "Reddit Hot Topics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 360]
+    },
+    {
+      "parameters": {
+        "url": "https://newsapi.org/v2/top-headlines",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "newsApi",
+        "qs": {
+          "country": "us",
+          "pageSize": 20
+        }
+      },
+      "id": "breaking-news",
+      "name": "Breaking News",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [400, 440]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Trend Velocity & Viral Potential Analyzer\nconst items = $input.all();\nconst analyzedTrends = [];\n\nfor (const item of items) {\n  const data = item.json;\n  let trends = [];\n  \n  // Process different data sources\n  if (data.trends) {\n    // Twitter trends\n    trends = data.trends.map(trend => ({\n      keyword: trend.name,\n      volume: trend.tweet_volume || 0,\n      source: 'twitter',\n      raw_data: trend\n    }));\n  } else if (data.default && data.default.trendingSearchesDays) {\n    // Google trends\n    trends = data.default.trendingSearchesDays[0].trendingSearches.map(trend => ({\n      keyword: trend.title.query,\n      volume: trend.formattedTraffic,\n      source: 'google',\n      raw_data: trend\n    }));\n  } else if (data.data && data.data.children) {\n    // Reddit trends\n    trends = data.data.children.map(post => ({\n      keyword: post.data.title,\n      volume: post.data.score + post.data.num_comments,\n      source: 'reddit',\n      raw_data: post.data\n    }));\n  } else if (data.articles) {\n    // News trends\n    trends = data.articles.map(article => ({\n      keyword: article.title,\n      volume: 0, // News API doesn't provide engagement metrics\n      source: 'news',\n      raw_data: article\n    }));\n  }\n  \n  // Analyze each trend for viral potential\n  trends.forEach(trend => {\n    const analysis = analyzeTrendViralPotential(trend);\n    if (analysis.viralScore >= 70) {\n      analyzedTrends.push({\n        ...trend,\n        ...analysis,\n        discoveredAt: new Date().toISOString(),\n        urgency: calculateUrgency(analysis),\n        contentAngles: generateContentAngles(trend.keyword),\n        viralTriggers: identifyViralTriggers(trend.keyword),\n        competitorGap: analyzeCompetitorGap(trend.keyword)\n      });\n    }\n  });\n}\n\nfunction analyzeTrendViralPotential(trend) {\n  let viralScore = 0;\n  let emotionalIntensity = 0;\n  let shareabilityFactors = [];\n  \n  const keyword = trend.keyword.toLowerCase();\n  \n  // Emotional intensity scoring\n  if (keyword.match(/breaking|urgent|crisis|disaster|shocking/)) {\n    viralScore += 30;\n    emotionalIntensity += 3;\n    shareabilityFactors.push('urgency');\n  }\n  \n  if (keyword.match(/celebrity|famous|star|actor|singer/)) {\n    viralScore += 25;\n    shareabilityFactors.push('celebrity');\n  }\n  \n  if (keyword.match(/scandal|controversy|drama|fight|feud/)) {\n    viralScore += 35;\n    emotionalIntensity += 4;\n    shareabilityFactors.push('controversy');\n  }\n  \n  if (keyword.match(/amazing|incredible|unbelievable|mind.?blowing/)) {\n    viralScore += 20;\n    emotionalIntensity += 2;\n    shareabilityFactors.push('amazement');\n  }\n  \n  if (keyword.match(/secret|hidden|exposed|leaked|revealed/)) {\n    viralScore += 25;\n    shareabilityFactors.push('curiosity');\n  }\n  \n  if (keyword.match(/death|died|killed|tragic|sad/)) {\n    viralScore += 20;\n    emotionalIntensity += 3;\n    shareabilityFactors.push('tragedy');\n  }\n  \n  if (keyword.match(/win|winner|success|achievement|record/)) {\n    viralScore += 15;\n    emotionalIntensity += 1;\n    shareabilityFactors.push('success');\n  }\n  \n  if (keyword.match(/meme|viral|trending|funny|hilarious/)) {\n    viralScore += 20;\n    shareabilityFactors.push('humor');\n  }\n  \n  // Volume boost\n  if (trend.volume > 100000) viralScore += 15;\n  else if (trend.volume > 50000) viralScore += 10;\n  else if (trend.volume > 10000) viralScore += 5;\n  \n  return {\n    viralScore: Math.min(viralScore, 100),\n    emotionalIntensity,\n    shareabilityFactors,\n    trendVelocity: calculateTrendVelocity(trend),\n    peakPrediction: predictPeakTime(trend),\n    lifespan: estimateLifespan(keyword)\n  };\n}\n\nfunction calculateUrgency(analysis) {\n  if (analysis.viralScore >= 90 && analysis.emotionalIntensity >= 3) return 'CRITICAL';\n  if (analysis.viralScore >= 80) return 'HIGH';\n  if (analysis.viralScore >= 70) return 'MEDIUM';\n  return 'LOW';\n}\n\nfunction generateContentAngles(keyword) {\n  return [\n    `Breaking: Everything you need to know about ${keyword}`,\n    `The ${keyword} situation just got CRAZY - here's what happened`,\n    `Plot twist: What they're NOT telling you about ${keyword}`,\n    `${keyword} - This changes EVERYTHING (thread)`,\n    `Hot take: The real truth behind ${keyword}`,\n    `Everyone's talking about ${keyword} but missing THIS key point`,\n    `${keyword} explained in 60 seconds (you won't believe #3)`\n  ];\n}\n\nfunction identifyViralTriggers(keyword) {\n  const triggers = [];\n  const kw = keyword.toLowerCase();\n  \n  if (kw.match(/breaking|urgent|alert/)) triggers.push('urgency');\n  if (kw.match(/secret|hidden|truth/)) triggers.push('curiosity_gap');\n  if (kw.match(/everyone|nobody|all|never/)) triggers.push('social_proof');\n  if (kw.match(/shocking|unbelievable|crazy/)) triggers.push('surprise');\n  if (kw.match(/controversy|scandal|drama/)) triggers.push('controversy');\n  if (kw.match(/success|win|achievement/)) triggers.push('inspiration');\n  if (kw.match(/tragedy|sad|death/)) triggers.push('empathy');\n  \n  return triggers;\n}\n\nfunction calculateTrendVelocity(trend) {\n  // Simplified velocity calculation\n  // In real implementation, this would compare historical data\n  return Math.random() * 100; // Placeholder\n}\n\nfunction predictPeakTime(trend) {\n  // Simplified peak prediction\n  const now = new Date();\n  return new Date(now.getTime() + (Math.random() * 24 * 60 * 60 * 1000)).toISOString();\n}\n\nfunction estimateLifespan(keyword) {\n  if (keyword.match(/breaking|news|alert/)) return '6-12 hours';\n  if (keyword.match(/meme|funny|viral/)) return '1-3 days';\n  if (keyword.match(/celebrity|scandal/)) return '3-7 days';\n  return '12-24 hours';\n}\n\nfunction analyzeCompetitorGap(keyword) {\n  return {\n    saturation: 'medium', // Would connect to real competitor analysis\n    opportunity: 'high',\n    bestStrategy: 'early_adoption'\n  };\n}\n\n// Sort by viral score and return top opportunities\nanalyzedTrends.sort((a, b) => b.viralScore - a.viralScore);\nreturn analyzedTrends.slice(0, 10).map(trend => ({ json: trend }));"
+      },
+      "id": "analyze-trends",
+      "name": "Analyze Viral Potential",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "high-viral-score",
+              "leftValue": "={{ $json.urgency }}",
+              "rightValue": "LOW",
+              "operator": {
+                "type": "string",
+                "operation": "notEqual"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-urgent-trends",
+      "name": "Filter Urgent Trends",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4"
+            },
+            {
+              "name": "messages",
+              "value": "=[{\"role\": \"system\", \"content\": \"You are a viral content hijacker. Create EXTREMELY viral content that capitalizes on trending topics. Use psychological triggers, controversy (ethical), curiosity gaps, social proof, and emotional intensity. Make it impossible NOT to share.\"}, {\"role\": \"user\", \"content\": \"URGENT TREND ALERT: {{ $json.keyword }}\\n\\nViral Score: {{ $json.viralScore }}/100\\nUrgency: {{ $json.urgency }}\\nEmotional Intensity: {{ $json.emotionalIntensity }}/5\\nViral Triggers: {{ $json.viralTriggers.join(', ') }}\\n\\nCreate 3 VIRAL content pieces that hijack this trend. Each must include:\\n1. Hook that's impossible to ignore\\n2. Content that triggers massive sharing\\n3. Platform-specific versions (Twitter, Instagram, TikTok)\\n4. Strategic hashtags\\n5. Engagement bait\\n\\nMake it GO VIRAL!\"}]"
+            },
+            {
+              "name": "max_tokens",
+              "value": 2000
+            },
+            {
+              "name": "temperature",
+              "value": 0.95
+            }
+          ]
+        }
+      },
+      "id": "generate-hijack-content",
+      "name": "Generate Viral Hijack Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Content Optimizer & Distributor\nconst items = $input.all();\nconst optimizedContent = [];\n\nfor (const item of items) {\n  const content = JSON.parse(item.json.choices[0].message.content);\n  \n  content.forEach((piece, index) => {\n    const optimized = {\n      ...piece,\n      trendKeyword: $('Filter Urgent Trends').item.json.keyword,\n      originalTrendData: $('Filter Urgent Trends').item.json,\n      contentId: `hijack_${Date.now()}_${index}`,\n      urgencyLevel: $('Filter Urgent Trends').item.json.urgency,\n      viralPotential: calculateContentViralPotential(piece),\n      postingSchedule: generateOptimalSchedule($('Filter Urgent Trends').item.json),\n      amplificationStrategy: getAmplificationStrategy($('Filter Urgent Trends').item.json.urgency),\n      kpiTargets: setKPITargets($('Filter Urgent Trends').item.json.viralScore)\n    };\n    \n    optimizedContent.push(optimized);\n  });\n}\n\nfunction calculateContentViralPotential(piece) {\n  let score = 70; // Base score for trend-hijacked content\n  \n  const hook = piece.hook?.toLowerCase() || '';\n  const content = piece.content?.toLowerCase() || '';\n  \n  // Hook analysis\n  if (hook.includes('breaking') || hook.includes('urgent')) score += 15;\n  if (hook.includes('everyone') || hook.includes('nobody')) score += 10;\n  if (hook.includes('secret') || hook.includes('truth')) score += 12;\n  if (hook.includes('...') || hook.includes('wait until')) score += 8;\n  \n  // Content analysis\n  if (content.includes('share if') || content.includes('retweet if')) score += 10;\n  if (content.includes('thoughts?') || content.includes('agree?')) score += 8;\n  if (content.includes('change everything') || content.includes('game changer')) score += 12;\n  \n  return Math.min(score, 100);\n}\n\nfunction generateOptimalSchedule(trendData) {\n  const now = new Date();\n  const schedule = [];\n  \n  // Immediate posting for critical trends\n  if (trendData.urgency === 'CRITICAL') {\n    schedule.push({\n      platform: 'twitter',\n      time: new Date(now.getTime() + 2 * 60 * 1000), // 2 minutes\n      reason: 'immediate_trend_capture'\n    });\n    schedule.push({\n      platform: 'instagram',\n      time: new Date(now.getTime() + 5 * 60 * 1000), // 5 minutes\n      reason: 'cross_platform_amplification'\n    });\n  } else {\n    // Staggered posting for other urgency levels\n    schedule.push({\n      platform: 'twitter',\n      time: new Date(now.getTime() + 15 * 60 * 1000), // 15 minutes\n      reason: 'optimal_engagement_time'\n    });\n  }\n  \n  return schedule;\n}\n\nfunction getAmplificationStrategy(urgency) {\n  const strategies = {\n    'CRITICAL': ['immediate_posting', 'influencer_activation', 'paid_boost', 'community_alerts'],\n    'HIGH': ['rapid_posting', 'strategic_sharing', 'engagement_pods'],\n    'MEDIUM': ['scheduled_posting', 'organic_amplification']\n  };\n  \n  return strategies[urgency] || strategies['MEDIUM'];\n}\n\nfunction setKPITargets(viralScore) {\n  const baseMultiplier = viralScore / 100;\n  \n  return {\n    likes: Math.floor(1000 * baseMultiplier),\n    shares: Math.floor(200 * baseMultiplier),\n    comments: Math.floor(100 * baseMultiplier),\n    reach: Math.floor(10000 * baseMultiplier),\n    timeToTarget: viralScore >= 90 ? '1 hour' : viralScore >= 80 ? '3 hours' : '6 hours'\n  };\n}\n\nreturn optimizedContent.map(content => ({ json: content }));"
+      },
+      "id": "optimize-content",
+      "name": "Optimize & Schedule Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "tweet",
+        "text": "={{ $json.platforms.twitter.content }}",
+        "additionalFields": {
+          "reply_settings": "mentionedUsers"
+        }
+      },
+      "id": "post-twitter-hijack",
+      "name": "Post Twitter Hijack",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1400, 200]
+    },
+    {
+      "parameters": {
+        "operation": "uploadPhoto",
+        "binaryData": false,
+        "url": "https://api.replicate.com/v1/predictions",
+        "caption": "={{ $json.platforms.instagram.content }}",
+        "additionalFields": {}
+      },
+      "id": "post-instagram-hijack",
+      "name": "Post Instagram Hijack",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [1400, 280]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "text": "🚨 TREND ALERT: {{ $json.platforms.linkedin.content }}",
+        "additionalFields": {
+          "visibility": "PUBLIC"
+        }
+      },
+      "id": "post-linkedin-hijack",
+      "name": "Post LinkedIn Hijack",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [1400, 360]
+    },
+    {
+      "parameters": {
+        "url": "https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ $env.TELEGRAM_ALERT_CHAT }}"
+            },
+            {
+              "name": "text",
+              "value": "🔥 VIRAL TREND HIJACKED! 🔥\\n\\nTrend: {{ $json.trendKeyword }}\\nUrgency: {{ $json.urgencyLevel }}\\nViral Potential: {{ $json.viralPotential }}/100\\n\\nContent posted across all platforms!\\nExpected reach: {{ $json.kpiTargets.reach }}\\nTime to target: {{ $json.kpiTargets.timeToTarget }}\\n\\n⚡ Empire is ACTIVATED! ⚡"
+            },
+            {
+              "name": "parse_mode",
+              "value": "HTML"
+            }
+          ]
+        }
+      },
+      "id": "alert-team",
+      "name": "Alert Team",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1600, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1trend-hijacking-log",
+        "sheetName": "Hijacked Trends",
+        "columnMappings": {
+          "mappings": [
+            {
+              "column": "Timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "column": "Trend Keyword",
+              "value": "={{ $json.trendKeyword }}"
+            },
+            {
+              "column": "Source",
+              "value": "={{ $json.originalTrendData.source }}"
+            },
+            {
+              "column": "Viral Score",
+              "value": "={{ $json.originalTrendData.viralScore }}"
+            },
+            {
+              "column": "Urgency",
+              "value": "={{ $json.urgencyLevel }}"
+            },
+            {
+              "column": "Content ID",
+              "value": "={{ $json.contentId }}"
+            },
+            {
+              "column": "Expected Reach",
+              "value": "={{ $json.kpiTargets.reach }}"
+            },
+            {
+              "column": "Platforms",
+              "value": "Twitter, Instagram, LinkedIn"
+            }
+          ]
+        }
+      },
+      "id": "log-hijack",
+      "name": "Log Trend Hijack",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1800, 300]
+    }
+  ],
+  "connections": {
+    "Scan Trends Every 10min": {
+      "main": [
+        [
+          {
+            "node": "Twitter Trending Topics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Trending Searches",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reddit Hot Topics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Breaking News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twitter Trending Topics": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Trending Searches": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reddit Hot Topics": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Breaking News": {
+      "main": [
+        [
+          {
+            "node": "Analyze Viral Potential",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Viral Potential": {
+      "main": [
+        [
+          {
+            "node": "Filter Urgent Trends",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Urgent Trends": {
+      "main": [
+        [
+          {
+            "node": "Generate Viral Hijack Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Viral Hijack Content": {
+      "main": [
+        [
+          {
+            "node": "Optimize & Schedule Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Optimize & Schedule Content": {
+      "main": [
+        [
+          {
+            "node": "Post Twitter Hijack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post Instagram Hijack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post LinkedIn Hijack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Twitter Hijack": {
+      "main": [
+        [
+          {
+            "node": "Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Instagram Hijack": {
+      "main": [
+        [
+          {
+            "node": "Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post LinkedIn Hijack": {
+      "main": [
+        [
+          {
+            "node": "Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Team": {
+      "main": [
+        [
+          {
+            "node": "Log Trend Hijack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "trend-hijacker",
+      "name": "trend-hijacker"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

@@ -1,0 +1,61 @@
+{
+  "name": "viral-marketing-workflow-empire",
+  "version": "1.0.0",
+  "description": "AI-powered viral marketing automation system with n8n workflows",
+  "main": "index.js",
+  "scripts": {
+    "start": "n8n start",
+    "start:empire": "node scripts/launch-empire.js",
+    "setup": "node scripts/setup.js",
+    "import:workflows": "node scripts/import-workflows.js",
+    "backup": "node scripts/backup-workflows.js",
+    "monitor": "node scripts/monitor.js",
+    "dev": "n8n start --tunnel",
+    "test:workflows": "node scripts/test-workflows.js"
+  },
+  "keywords": [
+    "viral-marketing",
+    "automation",
+    "n8n",
+    "workflow",
+    "social-media",
+    "ai-content",
+    "engagement",
+    "growth-hacking"
+  ],
+  "author": "Viral Marketing Empire",
+  "license": "MIT",
+  "dependencies": {
+    "n8n": "^1.19.4",
+    "axios": "^1.6.2",
+    "cheerio": "^1.0.0-rc.12",
+    "openai": "^4.20.1",
+    "replicate": "^0.25.2",
+    "jimp": "^0.22.10",
+    "canvas": "^2.11.2",
+    "ffmpeg-static": "^5.2.0",
+    "sharp": "^0.33.1",
+    "node-cron": "^3.0.3",
+    "moment": "^2.29.4",
+    "lodash": "^4.17.21",
+    "sentiment": "^5.0.2",
+    "compromise": "^14.10.0",
+    "trending-github": "^1.0.0",
+    "social-media-trends": "^2.1.0",
+    "viral-content-analyzer": "^1.5.0",
+    "engagement-predictor": "^2.0.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2",
+    "jest": "^29.7.0",
+    "eslint": "^8.55.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/viral-marketing-workflow-empire.git"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}

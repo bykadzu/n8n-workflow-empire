@@ -1,0 +1,116 @@
+{
+  "workflow_configuration": {
+    "name": "Sales Agent Configuration",
+    "version": "1.0",
+    "description": "Configuration settings for the Advanced Sales Agent Workflow"
+  },
+  "api_credentials": {
+    "openai": {
+      "api_key": "YOUR_OPENAI_API_KEY_HERE",
+      "model": "gpt-4-turbo-preview",
+      "temperature_qualification": 0.3,
+      "temperature_content": 0.7
+    },
+    "airtable": {
+      "api_key": "YOUR_AIRTABLE_API_KEY",
+      "base_id": "appXXXXXXXXXXXXXX",
+      "table_id": "tblLeads"
+    },
+    "hubspot": {
+      "api_key": "YOUR_HUBSPOT_API_KEY"
+    },
+    "slack": {
+      "webhook_url": "YOUR_SLACK_WEBHOOK_URL",
+      "bot_token": "YOUR_SLACK_BOT_TOKEN"
+    },
+    "google": {
+      "calendar_api": "YOUR_GOOGLE_CALENDAR_CREDENTIALS",
+      "sheets_api": "YOUR_GOOGLE_SHEETS_CREDENTIALS",
+      "sheets_id": "cold-leads-sheet-id"
+    }
+  },
+  "email_settings": {
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 587,
+    "from_email": "sales@yourcompany.com",
+    "sales_manager_email": "sales-manager@yourcompany.com",
+    "ceo_email": "ceo@yourcompany.com",
+    "sales_bot_email": "sales-bot@yourcompany.com"
+  },
+  "slack_channels": {
+    "sales_alerts": "#sales-alerts",
+    "sales_team": "#sales-team"
+  },
+  "lead_qualification_thresholds": {
+    "hot_lead_minimum": 80,
+    "warm_lead_minimum": 50,
+    "cold_lead_maximum": 49
+  },
+  "automation_schedules": {
+    "weekly_followup": "0 9 * * MON",
+    "daily_report": "0 8 * * *"
+  },
+  "webhook_endpoints": {
+    "lead_capture": "/webhook/lead",
+    "demo_booked": "/webhook/demo-booked"
+  },
+  "crm_field_mappings": {
+    "airtable_fields": {
+      "name": "Name",
+      "email": "Email",
+      "company": "Company",
+      "phone": "Phone",
+      "role": "Role",
+      "budget": "Budget",
+      "timeline": "Timeline",
+      "source": "Source",
+      "qualification_score": "Qualification Score",
+      "qualification_level": "Qualification Level",
+      "ai_insights": "AI Insights",
+      "next_action": "Next Action",
+      "status": "Status",
+      "created_date": "Created Date",
+      "updated_date": "Updated Date",
+      "demo_date": "Demo Date",
+      "demo_time": "Demo Time"
+    }
+  },
+  "ai_prompts": {
+    "lead_qualification": {
+      "system_prompt": "You are a sales qualification AI. Analyze the lead data and provide a qualification score (1-100) and key insights. Consider: budget indicators, decision-making authority, need urgency, and fit with our solution. Respond in JSON format with: {\"score\": number, \"qualification\": \"hot/warm/cold\", \"insights\": \"string\", \"nextAction\": \"string\"}",
+      "user_prompt_template": "Lead Data: Name: {{ $json.name }}, Email: {{ $json.email }}, Company: {{ $json.company }}, Role: {{ $json.role }}, Budget: {{ $json.budget }}, Timeline: {{ $json.timeline }}, Pain Points: {{ $json.painPoints }}"
+    },
+    "hot_lead_email": {
+      "system_prompt": "You are a professional sales representative. Create a personalized email for this hot lead. Be professional, value-focused, and include a clear call-to-action for scheduling a demo. Keep it concise and compelling.",
+      "user_prompt_template": "Lead Details: Name: {{ $('Lead Webhook').item.json.name }}, Company: {{ $('Lead Webhook').item.json.company }}, Role: {{ $('Lead Webhook').item.json.role }}, Pain Points: {{ $('Lead Webhook').item.json.painPoints }}, AI Insights: {{ $('AI Lead Qualification').item.json.insights }}"
+    },
+    "reengagement_email": {
+      "system_prompt": "Create a re-engagement email for a cold lead. The email should provide new value, industry insights, or helpful resources. Be helpful and not pushy. Include a soft call-to-action.",
+      "user_prompt_template": "Lead: {{ $json.Name }} from {{ $json.Company }}. Previous insights: {{ $json.Insights }}. It's been 30 days since initial contact."
+    },
+    "demo_prep": {
+      "system_prompt": "Generate pre-demo research points and talking points for the sales team. Include company research, potential pain points to address, questions to ask, and value propositions to emphasize.",
+      "user_prompt_template": "Demo scheduled with: {{ $json.leadName }} from {{ $json.company }}. Email: {{ $json.email }}. Demo Date: {{ $json.demoDate }}"
+    },
+    "sales_report": {
+      "system_prompt": "Generate a comprehensive daily sales report including lead metrics, conversion rates, top performing sources, and actionable insights. Format as a professional business report.",
+      "user_prompt_template": "Lead data: {{ JSON.stringify($input.all()) }}"
+    }
+  },
+  "nurture_sequences": {
+    "warm_lead_sequence": {
+      "sequence_id": "warm-lead-nurture-sequence",
+      "description": "5-email sequence for warm leads over 2 weeks"
+    }
+  },
+  "company_customization": {
+    "company_name": "Your Company Name",
+    "product_name": "Your Product/Service",
+    "industry": "Your Industry",
+    "value_propositions": [
+      "Key value proposition 1",
+      "Key value proposition 2",
+      "Key value proposition 3"
+    ]
+  }
+}

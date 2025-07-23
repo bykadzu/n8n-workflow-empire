@@ -1,0 +1,907 @@
+{
+  "name": "Advanced Sales Agent Workflow",
+  "version": 1,
+  "meta": {
+    "instanceId": "sales-agent-001"
+  },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1a1b2c3d-4e5f-6789-abcd-ef1234567890",
+      "name": "Start Sales Process",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/lead",
+        "options": {}
+      },
+      "id": "2b2c3d4e-5f67-890a-bcde-f12345678901",
+      "name": "Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 500],
+      "webhookId": "lead-capture-webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "condition2",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3c3d4e5f-6789-0abc-def1-234567890123",
+      "name": "Validate Lead Data",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [400, 500]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "messageType": "multipleMessages",
+          "multipleMessages": {
+            "messages": [
+              {
+                "role": "system",
+                "message": "You are a sales qualification AI. Analyze the lead data and provide a qualification score (1-100) and key insights. Consider: budget indicators, decision-making authority, need urgency, and fit with our solution. Respond in JSON format with: {\"score\": number, \"qualification\": \"hot/warm/cold\", \"insights\": \"string\", \"nextAction\": \"string\"}"
+              },
+              {
+                "role": "user",
+                "message": "Lead Data: Name: {{ $json.name }}, Email: {{ $json.email }}, Company: {{ $json.company }}, Role: {{ $json.role }}, Budget: {{ $json.budget }}, Timeline: {{ $json.timeline }}, Pain Points: {{ $json.painPoints }}"
+              }
+            ]
+          }
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "4d4e5f67-890a-bcde-f123-456789012345",
+      "name": "AI Lead Qualification",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [600, 400]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appXXXXXXXXXXXXXX",
+          "mode": "list",
+          "cachedResultName": "Sales CRM"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblLeads",
+          "mode": "list",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $('Lead Webhook').item.json.name }}",
+            "Email": "={{ $('Lead Webhook').item.json.email }}",
+            "Company": "={{ $('Lead Webhook').item.json.company }}",
+            "Phone": "={{ $('Lead Webhook').item.json.phone }}",
+            "Role": "={{ $('Lead Webhook').item.json.role }}",
+            "Budget": "={{ $('Lead Webhook').item.json.budget }}",
+            "Timeline": "={{ $('Lead Webhook').item.json.timeline }}",
+            "Source": "={{ $('Lead Webhook').item.json.source }}",
+            "Qualification Score": "={{ $json.score }}",
+            "Qualification Level": "={{ $json.qualification }}",
+            "AI Insights": "={{ $json.insights }}",
+            "Next Action": "={{ $json.nextAction }}",
+            "Status": "New Lead",
+            "Created Date": "={{ $now }}"
+          }
+        }
+      },
+      "id": "5e5f6789-0abc-def1-2345-67890123456a",
+      "name": "Store in CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [800, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $('AI Lead Qualification').item.json.qualification }}",
+              "rightValue": "hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6f67890a-bcde-f123-4567-890123456789",
+      "name": "Check if Hot Lead",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "messageType": "multipleMessages",
+          "multipleMessages": {
+            "messages": [
+              {
+                "role": "system",
+                "message": "You are a professional sales representative. Create a personalized email for this hot lead. Be professional, value-focused, and include a clear call-to-action for scheduling a demo. Keep it concise and compelling."
+              },
+              {
+                "role": "user",
+                "message": "Lead Details: Name: {{ $('Lead Webhook').item.json.name }}, Company: {{ $('Lead Webhook').item.json.company }}, Role: {{ $('Lead Webhook').item.json.role }}, Pain Points: {{ $('Lead Webhook').item.json.painPoints }}, AI Insights: {{ $('AI Lead Qualification').item.json.insights }}"
+              }
+            ]
+          }
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "789012ab-cdef-1234-5678-90123456789a",
+      "name": "Generate Personalized Email",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "sales@yourcompany.com",
+        "toEmail": "={{ $('Lead Webhook').item.json.email }}",
+        "subject": "Quick Question About {{ $('Lead Webhook').item.json.company }}'s {{ $('Lead Webhook').item.json.painPoints }}",
+        "message": "={{ $json.choices[0].message.content }}",
+        "options": {
+          "ccEmail": "sales-manager@yourcompany.com"
+        }
+      },
+      "id": "8901234b-cdef-1234-5678-90123456789a",
+      "name": "Send Hot Lead Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1400, 300]
+    },
+    {
+      "parameters": {
+        "message": ":fire: HOT LEAD ALERT!\n\nName: {{ $('Lead Webhook').item.json.name }}\nCompany: {{ $('Lead Webhook').item.json.company }}\nEmail: {{ $('Lead Webhook').item.json.email }}\nScore: {{ $('AI Lead Qualification').item.json.score }}/100\n\nAI Insights: {{ $('AI Lead Qualification').item.json.insights }}\n\nNext Action: {{ $('AI Lead Qualification').item.json.nextAction }}",
+        "channel": "#sales-alerts",
+        "username": "Sales Bot"
+      },
+      "id": "9012345c-def1-2345-6789-0123456789ab",
+      "name": "Slack Hot Lead Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [1400, 200]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "calendarId": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "list",
+          "cachedResultName": "Primary"
+        },
+        "start": "={{ DateTime.now().plus({days: 1}).set({hour: 9, minute: 0}).toISO() }}",
+        "end": "={{ DateTime.now().plus({days: 1}).set({hour: 10, minute: 0}).toISO() }}",
+        "summary": "Follow-up with {{ $('Lead Webhook').item.json.name }} - {{ $('Lead Webhook').item.json.company }}",
+        "description": "Hot lead follow-up\n\nLead Details:\n- Name: {{ $('Lead Webhook').item.json.name }}\n- Company: {{ $('Lead Webhook').item.json.company }}\n- Email: {{ $('Lead Webhook').item.json.email }}\n- Phone: {{ $('Lead Webhook').item.json.phone }}\n\nAI Qualification Score: {{ $('AI Lead Qualification').item.json.score }}/100\nInsights: {{ $('AI Lead Qualification').item.json.insights }}\n\nNext Action: {{ $('AI Lead Qualification').item.json.nextAction }}",
+        "attendees": "sales@yourcompany.com"
+      },
+      "id": "0123456d-ef12-3456-789a-bcdef0123456",
+      "name": "Schedule Follow-up",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 2,
+      "position": [1400, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $('AI Lead Qualification').item.json.qualification }}",
+              "rightValue": "warm",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1234567e-f123-4567-89ab-cdef01234567",
+      "name": "Check if Warm Lead",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 600]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "contact",
+        "email": "={{ $('Lead Webhook').item.json.email }}",
+        "additionalFields": {
+          "company": "={{ $('Lead Webhook').item.json.company }}",
+          "firstname": "={{ $('Lead Webhook').item.json.name.split(' ')[0] }}",
+          "lastname": "={{ $('Lead Webhook').item.json.name.split(' ').slice(1).join(' ') }}",
+          "phone": "={{ $('Lead Webhook').item.json.phone }}",
+          "jobtitle": "={{ $('Lead Webhook').item.json.role }}",
+          "lifecyclestage": "lead",
+          "hs_lead_status": "NEW"
+        }
+      },
+      "id": "2345678f-1234-5678-9abc-def012345678",
+      "name": "Add to HubSpot",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [1200, 600]
+    },
+    {
+      "parameters": {
+        "operation": "addContactToSequence",
+        "contactEmail": "={{ $('Lead Webhook').item.json.email }}",
+        "sequenceId": "warm-lead-nurture-sequence",
+        "additionalFields": {
+          "customFields": {
+            "company": "={{ $('Lead Webhook').item.json.company }}",
+            "qualification_score": "={{ $('AI Lead Qualification').item.json.score }}",
+            "pain_points": "={{ $('Lead Webhook').item.json.painPoints }}"
+          }
+        }
+      },
+      "id": "3456789a-2345-6789-abcd-ef0123456789",
+      "name": "Add to Nurture Sequence",
+      "type": "n8n-nodes-base.emailSequence",
+      "typeVersion": 1,
+      "position": [1400, 600]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $('AI Lead Qualification').item.json.qualification }}",
+              "rightValue": "cold",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "456789ab-3456-789a-bcde-f01234567890",
+      "name": "Check if Cold Lead",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 800]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "cold-leads-sheet-id",
+          "mode": "list",
+          "cachedResultName": "Cold Leads Database"
+        },
+        "sheetName": "Cold Leads",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Name": "={{ $('Lead Webhook').item.json.name }}",
+            "Email": "={{ $('Lead Webhook').item.json.email }}",
+            "Company": "={{ $('Lead Webhook').item.json.company }}",
+            "Score": "={{ $('AI Lead Qualification').item.json.score }}",
+            "Insights": "={{ $('AI Lead Qualification').item.json.insights }}",
+            "Date": "={{ $now }}",
+            "Follow_up_Date": "={{ DateTime.now().plus({days: 30}).toISODate() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "56789abc-4567-89ab-cdef-012345678901",
+      "name": "Log Cold Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1200, 800]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * MON"
+            }
+          ]
+        }
+      },
+      "id": "6789abcd-5678-9abc-def0-123456789012",
+      "name": "Weekly Follow-up Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [200, 1000]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "cold-leads-sheet-id",
+          "mode": "list",
+          "cachedResultName": "Cold Leads Database"
+        },
+        "sheetName": "Cold Leads",
+        "options": {}
+      },
+      "id": "789abcde-6789-abcd-ef01-234567890123",
+      "name": "Get Cold Leads to Follow-up",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [400, 1000]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ DateTime.fromISO($json.Follow_up_Date) <= DateTime.now() }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "89abcdef-789a-bcde-f012-3456789012ab",
+      "name": "Filter Due Follow-ups",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [600, 1000]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "messageType": "multipleMessages",
+          "multipleMessages": {
+            "messages": [
+              {
+                "role": "system",
+                "message": "Create a re-engagement email for a cold lead. The email should provide new value, industry insights, or helpful resources. Be helpful and not pushy. Include a soft call-to-action."
+              },
+              {
+                "role": "user",
+                "message": "Lead: {{ $json.Name }} from {{ $json.Company }}. Previous insights: {{ $json.Insights }}. It's been 30 days since initial contact."
+              }
+            ]
+          }
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "9abcdef0-89ab-cdef-0123-456789012abc",
+      "name": "Generate Re-engagement Email",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [800, 1000]
+    },
+    {
+      "parameters": {
+        "fromEmail": "sales@yourcompany.com",
+        "toEmail": "={{ $json.Email }}",
+        "subject": "Thought this might interest {{ $json.Company }}",
+        "message": "={{ $('Generate Re-engagement Email').item.json.choices[0].message.content }}",
+        "options": {}
+      },
+      "id": "abcdef01-9abc-def0-1234-56789012abcd",
+      "name": "Send Re-engagement Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1000, 1000]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/demo-booked",
+        "options": {}
+      },
+      "id": "bcdef012-abcd-ef01-2345-6789012abcde",
+      "name": "Demo Booked Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 1200],
+      "webhookId": "demo-booked-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "appXXXXXXXXXXXXXX",
+          "mode": "list",
+          "cachedResultName": "Sales CRM"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblLeads",
+          "mode": "list",
+          "cachedResultName": "Leads"
+        },
+        "id": "={{ $json.leadId }}",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Demo Scheduled",
+            "Demo Date": "={{ $json.demoDate }}",
+            "Demo Time": "={{ $json.demoTime }}",
+            "Updated Date": "={{ $now }}"
+          }
+        }
+      },
+      "id": "cdef0123-bcde-f012-3456-789012abcdef",
+      "name": "Update Lead Status",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [400, 1200]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "messageType": "multipleMessages",
+          "multipleMessages": {
+            "messages": [
+              {
+                "role": "system",
+                "message": "Generate pre-demo research points and talking points for the sales team. Include company research, potential pain points to address, questions to ask, and value propositions to emphasize."
+              },
+              {
+                "role": "user",
+                "message": "Demo scheduled with: {{ $json.leadName }} from {{ $json.company }}. Email: {{ $json.email }}. Demo Date: {{ $json.demoDate }}"
+              }
+            ]
+          }
+        },
+        "options": {
+          "temperature": 0.5
+        }
+      },
+      "id": "def01234-cdef-0123-4567-89012abcdef0",
+      "name": "Generate Demo Prep",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [600, 1200]
+    },
+    {
+      "parameters": {
+        "message": ":calendar: DEMO SCHEDULED!\n\nProspect: {{ $json.leadName }}\nCompany: {{ $json.company }}\nDemo Date: {{ $json.demoDate }}\nDemo Time: {{ $json.demoTime }}\n\nDemo Prep Notes:\n{{ $('Generate Demo Prep').item.json.choices[0].message.content }}",
+        "channel": "#sales-team",
+        "username": "Sales Bot"
+      },
+      "id": "ef012345-def0-1234-5678-9012abcdef01",
+      "name": "Notify Sales Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [800, 1200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "f0123456-ef01-2345-6789-012abcdef012",
+      "name": "Daily Sales Report Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [200, 1400]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "base": {
+          "__rl": true,
+          "value": "appXXXXXXXXXXXXXX",
+          "mode": "list",
+          "cachedResultName": "Sales CRM"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblLeads",
+          "mode": "list",
+          "cachedResultName": "Leads"
+        },
+        "options": {}
+      },
+      "id": "01234567-f012-3456-789a-bcdef0123456",
+      "name": "Get Daily Lead Data",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [400, 1400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "messageType": "multipleMessages",
+          "multipleMessages": {
+            "messages": [
+              {
+                "role": "system",
+                "message": "Generate a comprehensive daily sales report including lead metrics, conversion rates, top performing sources, and actionable insights. Format as a professional business report."
+              },
+              {
+                "role": "user",
+                "message": "Lead data: {{ JSON.stringify($input.all()) }}"
+              }
+            ]
+          }
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "12345678-0123-4567-89ab-cdef01234567",
+      "name": "Generate Sales Report",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [600, 1400]
+    },
+    {
+      "parameters": {
+        "fromEmail": "sales-bot@yourcompany.com",
+        "toEmail": "sales-manager@yourcompany.com",
+        "subject": "Daily Sales Report - {{ DateTime.now().toISODate() }}",
+        "message": "{{ $json.choices[0].message.content }}",
+        "options": {
+          "ccEmail": "ceo@yourcompany.com"
+        }
+      },
+      "id": "23456789-1234-5678-9abc-def012345678",
+      "name": "Send Daily Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [800, 1400]
+    }
+  ],
+  "connections": {
+    "Start Sales Process": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Qualification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Lead Data": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Qualification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Lead Qualification": {
+      "main": [
+        [
+          {
+            "node": "Store in CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store in CRM": {
+      "main": [
+        [
+          {
+            "node": "Check if Hot Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Hot Lead": {
+      "main": [
+        [
+          {
+            "node": "Generate Personalized Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check if Warm Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Personalized Email": {
+      "main": [
+        [
+          {
+            "node": "Send Hot Lead Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Slack Hot Lead Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Schedule Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Warm Lead": {
+      "main": [
+        [
+          {
+            "node": "Add to HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check if Cold Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Add to Nurture Sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Cold Lead": {
+      "main": [
+        [
+          {
+            "node": "Log Cold Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Follow-up Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Cold Leads to Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Cold Leads to Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Filter Due Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Due Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Generate Re-engagement Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Re-engagement Email": {
+      "main": [
+        [
+          {
+            "node": "Send Re-engagement Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Booked Webhook": {
+      "main": [
+        [
+          {
+            "node": "Update Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Generate Demo Prep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Demo Prep": {
+      "main": [
+        [
+          {
+            "node": "Notify Sales Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Sales Report Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Daily Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Daily Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Generate Sales Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Sales Report": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "1",
+      "name": "sales-automation"
+    }
+  ],
+  "triggerCount": 4,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

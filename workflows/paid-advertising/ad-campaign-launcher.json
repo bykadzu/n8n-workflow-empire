@@ -1,0 +1,751 @@
+{
+  "name": "Ad Campaign Launcher & Optimizer",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "launch-campaign",
+        "options": {}
+      },
+      "id": "campaign-launch-webhook",
+      "name": "Campaign Launch Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "campaign-launch"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process and validate campaign launch request\nconst campaignData = items[0].json;\n\n// Validate required fields\nif (!campaignData.campaignName) {\n  throw new Error('Campaign name is required');\n}\n\nif (!campaignData.budget || campaignData.budget <= 0) {\n  throw new Error('Valid budget is required');\n}\n\nif (!campaignData.platforms || campaignData.platforms.length === 0) {\n  throw new Error('At least one platform must be specified');\n}\n\n// Process campaign configuration\nconst processedCampaign = {\n  campaignId: `camp_${Date.now()}`,\n  campaignName: campaignData.campaignName,\n  objective: campaignData.objective || 'conversions',\n  platforms: campaignData.platforms, // ['google', 'facebook', 'instagram']\n  budget: {\n    total: campaignData.budget,\n    daily: campaignData.dailyBudget || Math.round(campaignData.budget / 30),\n    currency: campaignData.currency || 'USD'\n  },\n  targeting: {\n    locations: campaignData.locations || ['United States'],\n    demographics: {\n      ageMin: campaignData.ageMin || 18,\n      ageMax: campaignData.ageMax || 65,\n      genders: campaignData.genders || ['male', 'female']\n    },\n    interests: campaignData.interests || [],\n    keywords: campaignData.keywords || [],\n    customAudiences: campaignData.customAudiences || []\n  },\n  schedule: {\n    startDate: campaignData.startDate || new Date().toISOString(),\n    endDate: campaignData.endDate || null,\n    timeZone: campaignData.timeZone || 'America/New_York',\n    dayParting: campaignData.dayParting || null\n  },\n  creatives: {\n    headlines: campaignData.headlines || [],\n    descriptions: campaignData.descriptions || [],\n    images: campaignData.images || [],\n    videos: campaignData.videos || [],\n    callToActions: campaignData.callToActions || ['Learn More', 'Get Quote', 'Contact Us']\n  },\n  bidding: {\n    strategy: campaignData.biddingStrategy || 'target_cpa',\n    targetCpa: campaignData.targetCpa || null,\n    targetRoas: campaignData.targetRoas || null,\n    maxCpc: campaignData.maxCpc || null\n  },\n  tracking: {\n    conversionGoals: campaignData.conversionGoals || ['lead', 'purchase'],\n    utmParameters: {\n      source: 'paid_ads',\n      medium: 'cpc',\n      campaign: campaignData.campaignName.toLowerCase().replace(/[^a-z0-9]/g, '_')\n    }\n  },\n  autoOptimization: {\n    enabled: campaignData.autoOptimization !== false,\n    rules: {\n      pauseLowPerformers: true,\n      increaseBudgetForWinners: true,\n      adjustBidsForConversions: true,\n      rotateLowPerformingCreatives: true\n    }\n  },\n  createdAt: new Date().toISOString(),\n  status: 'pending_launch'\n};\n\nreturn [{ json: processedCampaign }];"
+      },
+      "id": "process-campaign-data",
+      "name": "Process Campaign Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "platform",
+              "value": "={{ $json.platforms.join(',') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "split-platforms",
+      "name": "Split by Platforms",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "platform",
+        "options": {}
+      },
+      "id": "split-by-platform",
+      "name": "Split by Platform",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "google",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-platform-google",
+      "name": "Is Google Ads?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "facebook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-platform-facebook",
+      "name": "Is Facebook Ads?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "POST",
+        "url": "https://googleads.googleapis.com/v14/customers/{{ $credentials.googleAds.customerId }}/campaigns:mutate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "operations",
+              "value": "={{ JSON.stringify([{\n  create: {\n    name: $json.campaignName + ' - Google',\n    status: 'ENABLED',\n    advertisingChannelType: 'SEARCH',\n    campaignBudget: {\n      amountMicros: $json.budget.daily * 1000000,\n      deliveryMethod: 'STANDARD'\n    },\n    targetSpend: {\n      targetSpendAmountMicros: $json.budget.daily * 1000000\n    },\n    geoTargetTypeSetting: {\n      positiveGeoTargetType: 'PRESENCE_OR_INTEREST'\n    },\n    networkSettings: {\n      targetGoogleSearch: true,\n      targetSearchNetwork: true,\n      targetContentNetwork: false\n    },\n    startDate: $json.schedule.startDate.split('T')[0].replace(/-/g, ''),\n    endDate: $json.schedule.endDate ? $json.schedule.endDate.split('T')[0].replace(/-/g, '') : null\n  }\n}]) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "create-google-campaign",
+      "name": "Create Google Ads Campaign",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1340,
+        100
+      ],
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "google-oauth2",
+          "name": "Google OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create Google Ads ad groups and keywords\nconst campaign = items[0].json;\nconst googleCampaignResult = $('Create Google Ads Campaign').first().json;\n\n// Extract campaign ID from Google response\nconst campaignResourceName = googleCampaignResult.results[0].resourceName;\nconst campaignId = campaignResourceName.split('/').pop();\n\n// Create ad groups based on keyword themes\nconst adGroups = [];\nconst keywordGroups = {\n  'Brand Terms': campaign.targeting.keywords.filter(k => k.toLowerCase().includes(campaign.campaignName.toLowerCase().split(' ')[0])),\n  'Service Terms': campaign.targeting.keywords.filter(k => !k.toLowerCase().includes(campaign.campaignName.toLowerCase().split(' ')[0]) && k.length > 0),\n  'Generic Terms': ['best service', 'top quality', 'professional services']\n};\n\nObject.entries(keywordGroups).forEach(([groupName, keywords]) => {\n  if (keywords.length > 0) {\n    adGroups.push({\n      name: `${campaign.campaignName} - ${groupName}`,\n      campaignId: campaignId,\n      keywords: keywords,\n      maxCpc: campaign.bidding.maxCpc || 2.00,\n      ads: campaign.creatives.headlines.map((headline, index) => ({\n        headline1: headline,\n        headline2: campaign.creatives.headlines[(index + 1) % campaign.creatives.headlines.length] || 'Quality Service',\n        description1: campaign.creatives.descriptions[index] || 'Professional services you can trust.',\n        description2: campaign.creatives.descriptions[(index + 1) % campaign.creatives.descriptions.length] || 'Contact us today!',\n        finalUrl: campaign.tracking.finalUrl || 'https://yourbusiness.com',\n        path1: 'services',\n        path2: 'contact'\n      }))\n    });\n  }\n});\n\nreturn [{\n  json: {\n    platform: 'google',\n    campaignId: campaignId,\n    campaignResourceName: campaignResourceName,\n    adGroups: adGroups,\n    status: 'campaign_created',\n    ...campaign\n  }\n}];"
+      },
+      "id": "create-google-ad-groups",
+      "name": "Create Google Ad Groups & Keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "POST",
+        "url": "https://graph.facebook.com/v18.0/act_{{ $credentials.facebookMarketing.adAccountId }}/campaigns",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.campaignName }} - Facebook"
+            },
+            {
+              "name": "objective",
+              "value": "={{ $json.objective.toUpperCase() }}"
+            },
+            {
+              "name": "status",
+              "value": "ACTIVE"
+            },
+            {
+              "name": "daily_budget",
+              "value": "={{ $json.budget.daily * 100 }}"
+            },
+            {
+              "name": "start_time",
+              "value": "={{ $json.schedule.startDate }}"
+            },
+            {
+              "name": "end_time",
+              "value": "={{ $json.schedule.endDate }}"
+            },
+            {
+              "name": "special_ad_categories",
+              "value": "[]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "create-facebook-campaign",
+      "name": "Create Facebook Campaign",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create Facebook ad sets and ads\nconst campaign = items[0].json;\nconst facebookCampaignResult = $('Create Facebook Campaign').first().json;\n\nconst campaignId = facebookCampaignResult.id;\n\n// Create targeting configuration\nconst targeting = {\n  age_min: campaign.targeting.demographics.ageMin,\n  age_max: campaign.targeting.demographics.ageMax,\n  genders: campaign.targeting.demographics.genders.map(g => g === 'male' ? 1 : 2),\n  geo_locations: {\n    countries: campaign.targeting.locations.includes('United States') ? ['US'] : ['US']\n  },\n  interests: campaign.targeting.interests.map(interest => ({ name: interest })),\n  device_platforms: ['mobile', 'desktop']\n};\n\n// Create ad sets for different audiences\nconst adSets = [\n  {\n    name: `${campaign.campaignName} - Broad Audience`,\n    targeting: targeting,\n    billing_event: 'IMPRESSIONS',\n    optimization_goal: campaign.objective === 'conversions' ? 'OFFSITE_CONVERSIONS' : 'LINK_CLICKS',\n    bid_amount: Math.round((campaign.bidding.maxCpc || 2.00) * 100),\n    daily_budget: Math.round(campaign.budget.daily * 0.6 * 100), // 60% of budget\n    campaignId: campaignId\n  },\n  {\n    name: `${campaign.campaignName} - Interest Targeting`,\n    targeting: {\n      ...targeting,\n      interests: campaign.targeting.interests.length > 0 ? campaign.targeting.interests.map(i => ({ name: i })) : [{ name: 'Business' }]\n    },\n    billing_event: 'IMPRESSIONS',\n    optimization_goal: campaign.objective === 'conversions' ? 'OFFSITE_CONVERSIONS' : 'LINK_CLICKS',\n    bid_amount: Math.round((campaign.bidding.maxCpc || 2.00) * 120), // 20% higher bid\n    daily_budget: Math.round(campaign.budget.daily * 0.4 * 100), // 40% of budget\n    campaignId: campaignId\n  }\n];\n\n// Create ad creatives\nconst adCreatives = campaign.creatives.headlines.map((headline, index) => ({\n  headline: headline,\n  body: campaign.creatives.descriptions[index] || 'Discover quality services that exceed expectations.',\n  image_url: campaign.creatives.images[index] || 'https://via.placeholder.com/1200x628/4285f4/ffffff?text=Your+Business',\n  call_to_action: {\n    type: campaign.creatives.callToActions[0] ? campaign.creatives.callToActions[0].toUpperCase().replace(' ', '_') : 'LEARN_MORE'\n  },\n  link_url: campaign.tracking.finalUrl || 'https://yourbusiness.com'\n}));\n\nreturn [{\n  json: {\n    platform: 'facebook',\n    campaignId: campaignId,\n    adSets: adSets,\n    adCreatives: adCreatives,\n    status: 'campaign_created',\n    ...campaign\n  }\n}];"
+      },
+      "id": "create-facebook-ad-sets",
+      "name": "Create Facebook Ad Sets & Creatives",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Campaign Tracker",
+        "columnToMatchOn": "campaign_id",
+        "valueToMatchOn": "={{ $json.campaignId }}_{{ $json.platform }}",
+        "fieldsToUpdate": {
+          "campaign_id": "={{ $json.campaignId }}_{{ $json.platform }}",
+          "original_campaign_id": "={{ $json.campaignId }}",
+          "campaign_name": "={{ $json.campaignName }}",\n          "platform": "={{ $json.platform }}",\n          "platform_campaign_id": "={{ $json.campaignId }}",\n          "objective": "={{ $json.objective }}",\n          "daily_budget": "={{ $json.budget.daily }}",\n          "total_budget": "={{ $json.budget.total }}",\n          "start_date": "={{ $json.schedule.startDate }}",\n          "end_date": "={{ $json.schedule.endDate }}",\n          "status": "={{ $json.status }}",\n          "created_at": "={{ $json.createdAt }}",\n          "last_updated": "={{ new Date().toISOString() }}"\n        },\n        "options": {}\n      },\n      "id": "log-campaign-creation",\n      "name": "Log Campaign Creation",\n      "type": "n8n-nodes-base.googleSheets",\n      "typeVersion": 4,\n      "position": [\n        1780,\n        200\n      ],\n      "credentials": {\n        "googleSheetsOAuth2Api": {\n          "id": "google-sheets-oauth2",\n          "name": "Google Sheets OAuth2"\n        }\n      }\n    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "monitoring-trigger",
+      "name": "Campaign Monitoring Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Campaign Tracker",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-active-campaigns",
+      "name": "Get Active Campaigns",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        600
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter active campaigns that need monitoring\nconst campaigns = items.map(item => item.json);\nconst activeCampaigns = campaigns.filter(campaign => \n  campaign.status === 'campaign_created' || campaign.status === 'active'\n);\n\n// Group by platform for batch processing\nconst campaignsByPlatform = {\n  google: activeCampaigns.filter(c => c.platform === 'google'),\n  facebook: activeCampaigns.filter(c => c.platform === 'facebook')\n};\n\nreturn Object.entries(campaignsByPlatform)\n  .filter(([platform, campaigns]) => campaigns.length > 0)\n  .map(([platform, campaigns]) => ({\n    json: {\n      platform: platform,\n      campaigns: campaigns,\n      campaignIds: campaigns.map(c => c.platform_campaign_id)\n    }\n  }));"
+      },
+      "id": "filter-active-campaigns",
+      "name": "Filter Active Campaigns",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "google",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-google-monitoring",
+      "name": "Monitor Google Campaigns?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "POST",
+        "url": "https://googleads.googleapis.com/v14/customers/{{ $credentials.googleAds.customerId }}/googleAds:searchStream",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.cost_per_conversion, metrics.click_through_rate, metrics.conversion_rate FROM campaign WHERE campaign.id IN ({{ $json.campaignIds.join(',') }}) AND segments.date = TODAY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-google-performance",
+      "name": "Get Google Campaign Performance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1120,
+        600
+      ],
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "google-oauth2",
+          "name": "Google OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze Google Ads performance and generate optimization recommendations\nconst performanceData = items[0].json;\nconst campaigns = $('Filter Active Campaigns').first().json.campaigns;\n\nconst analysis = {\n  platform: 'google',\n  analyzedAt: new Date().toISOString(),\n  campaigns: [],\n  optimizations: [],\n  alerts: []\n};\n\nif (performanceData.results) {\n  performanceData.results.forEach(result => {\n    const campaignData = result.campaign;\n    const metrics = result.metrics;\n    \n    const campaignAnalysis = {\n      campaignId: campaignData.id,\n      campaignName: campaignData.name,\n      status: campaignData.status,\n      performance: {\n        impressions: metrics.impressions || 0,\n        clicks: metrics.clicks || 0,\n        cost: (metrics.costMicros || 0) / 1000000,\n        conversions: metrics.conversions || 0,\n        ctr: (metrics.clickThroughRate || 0) * 100,\n        conversionRate: (metrics.conversionRate || 0) * 100,\n        costPerConversion: metrics.costPerConversion || 0\n      },\n      health: 'good'\n    };\n    \n    // Performance analysis\n    if (campaignAnalysis.performance.ctr < 2) {\n      campaignAnalysis.health = 'poor';\n      analysis.optimizations.push({\n        campaignId: campaignData.id,\n        type: 'low_ctr',\n        priority: 'high',\n        recommendation: 'Improve ad copy and keywords - CTR below 2%',\n        action: 'review_creatives'\n      });\n    }\n    \n    if (campaignAnalysis.performance.conversionRate < 2 && campaignAnalysis.performance.clicks > 50) {\n      analysis.optimizations.push({\n        campaignId: campaignData.id,\n        type: 'low_conversion_rate',\n        priority: 'high',\n        recommendation: 'Optimize landing page and targeting - low conversion rate',\n        action: 'review_landing_page'\n      });\n    }\n    \n    if (campaignAnalysis.performance.costPerConversion > 50) {\n      analysis.optimizations.push({\n        campaignId: campaignData.id,\n        type: 'high_cpa',\n        priority: 'medium',\n        recommendation: 'Reduce cost per acquisition by adjusting bids or targeting',\n        action: 'adjust_bidding'\n      });\n    }\n    \n    // Budget pacing check\n    const campaign = campaigns.find(c => c.platform_campaign_id === campaignData.id);\n    if (campaign && campaignAnalysis.performance.cost > campaign.daily_budget * 0.8) {\n      analysis.alerts.push({\n        campaignId: campaignData.id,\n        type: 'budget_pacing',\n        severity: 'medium',\n        message: 'Campaign approaching daily budget limit'\n      });\n    }\n    \n    analysis.campaigns.push(campaignAnalysis);\n  });\n}\n\nreturn [{ json: analysis }];"
+      },
+      "id": "analyze-google-performance",
+      "name": "Analyze Google Performance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.optimizations && $json.optimizations.length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-optimizations-needed",
+      "name": "Optimizations Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "nodeCredentialType": "httpBasicAuth",
+        "requestMethod": "POST",
+        "url": "={{ $('Get Active Campaigns').item.json.alertWebhookUrl || 'https://hooks.zapier.com/hooks/catch/campaign-alerts/' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "campaign_optimization_alert"
+            },
+            {
+              "name": "platform",
+              "value": "={{ $json.platform }}"
+            },
+            {
+              "name": "optimizations",
+              "value": "={{ $json.optimizations }}"
+            },
+            {
+              "name": "alerts",
+              "value": "="{{ $json.alerts }}"
+            },
+            {
+              "name": "campaigns_analyzed",
+              "value": "={{ $json.campaigns.length }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $json.analyzedAt }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-optimization-alerts",
+      "name": "Send Optimization Alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1780,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Campaign Performance Log",
+        "columnToMatchOn": "analysis_id",
+        "valueToMatchOn": "={{ $json.platform }}_{{ new Date().toISOString().split('T')[0] }}_{{ new Date().getHours() }}",
+        "fieldsToUpdate": {
+          "analysis_id": "={{ $json.platform }}_{{ new Date().toISOString().split('T')[0] }}_{{ new Date().getHours() }}",
+          "platform": "={{ $json.platform }}",
+          "analyzed_at": "={{ $json.analyzedAt }}",
+          "campaigns_analyzed": "={{ $json.campaigns.length }}",
+          "total_impressions": "={{ $json.campaigns.reduce((sum, c) => sum + c.performance.impressions, 0) }}",
+          "total_clicks": "={{ $json.campaigns.reduce((sum, c) => sum + c.performance.clicks, 0) }}",
+          "total_cost": "={{ $json.campaigns.reduce((sum, c) => sum + c.performance.cost, 0) }}",
+          "total_conversions": "={{ $json.campaigns.reduce((sum, c) => sum + c.performance.conversions, 0) }}",
+          "optimizations_needed": "={{ $json.optimizations.length }}",
+          "alerts_generated": "={{ $json.alerts.length }}"
+        },
+        "options": {}
+      },
+      "id": "log-performance-analysis",
+      "name": "Log Performance Analysis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1780,
+        500
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Campaign Launch Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Campaign Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Campaign Data": {
+      "main": [
+        [
+          {
+            "node": "Split by Platforms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split by Platforms": {
+      "main": [
+        [
+          {
+            "node": "Split by Platform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split by Platform": {
+      "main": [
+        [
+          {
+            "node": "Is Google Ads?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is Facebook Ads?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Google Ads?": {
+      "main": [
+        [
+          {
+            "node": "Create Google Ads Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Facebook Ads?": {
+      "main": [
+        [
+          {
+            "node": "Create Facebook Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Google Ads Campaign": {
+      "main": [
+        [
+          {
+            "node": "Create Google Ad Groups & Keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Google Ad Groups & Keywords": {
+      "main": [
+        [
+          {
+            "node": "Log Campaign Creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Facebook Campaign": {
+      "main": [
+        [
+          {
+            "node": "Create Facebook Ad Sets & Creatives",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Facebook Ad Sets & Creatives": {
+      "main": [
+        [
+          {
+            "node": "Log Campaign Creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Campaign Monitoring Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Active Campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active Campaigns": {
+      "main": [
+        [
+          {
+            "node": "Filter Active Campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Active Campaigns": {
+      "main": [
+        [
+          {
+            "node": "Monitor Google Campaigns?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monitor Google Campaigns?": {
+      "main": [
+        [
+          {
+            "node": "Get Google Campaign Performance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Campaign Performance": {
+      "main": [
+        [
+          {
+            "node": "Analyze Google Performance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Google Performance": {
+      "main": [
+        [
+          {
+            "node": "Optimizations Needed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Performance Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Optimizations Needed?": {
+      "main": [
+        [
+          {
+            "node": "Send Optimization Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "ad-campaign-launcher",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "paid-advertising",
+      "name": "Paid Advertising"
+    }
+  ]
+}

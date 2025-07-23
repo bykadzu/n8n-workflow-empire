@@ -1,0 +1,144 @@
+{
+  "testName": "Holiday Headlines A/B Test",
+  "campaignId": "camp_1234567890",
+  "platform": "google",
+  "testType": "creative",
+  "durationDays": 14,
+  "totalBudget": 2000,
+  "budgetAllocation": "equal",
+  "primaryMetric": "conversion_rate",
+  "minimumImprovement": 15,
+  "confidenceLevel": 95,
+  "minimumSampleSize": 1000,
+  "secondaryMetrics": [
+    "click_through_rate",
+    "cost_per_acquisition",
+    "cost_per_click"
+  ],
+  "variants": [
+    {
+      "name": "Control",
+      "allocation": 33.33,
+      "headline": "Professional Marketing Automation Software",
+      "description": "Streamline your marketing processes with our comprehensive automation platform. Trusted by over 10,000 businesses worldwide.",
+      "image": "https://yourbusiness.com/images/control-hero.jpg",
+      "callToAction": "Start Free Trial",
+      "landingPageUrl": "https://yourbusiness.com/signup?utm_source=google&utm_campaign=holiday&utm_content=control",
+      "targetAudience": {
+        "interests": ["Marketing", "Business Software"],
+        "behaviors": ["Business Decision Makers"],
+        "demographics": {
+          "ageMin": 25,
+          "ageMax": 55
+        }
+      },
+      "customFields": {
+        "messageType": "feature_focused",
+        "tonality": "professional",
+        "urgency": "low"
+      }
+    },
+    {
+      "name": "Benefit-Focused",
+      "allocation": 33.33,
+      "headline": "Increase Your Marketing ROI by 40%",
+      "description": "Join thousands of businesses who've boosted their marketing performance with our proven automation tools. See results in 30 days or less.",
+      "image": "https://yourbusiness.com/images/roi-chart.jpg",
+      "callToAction": "Get Your ROI Boost",
+      "landingPageUrl": "https://yourbusiness.com/signup?utm_source=google&utm_campaign=holiday&utm_content=benefit",
+      "targetAudience": {
+        "interests": ["Marketing", "Business Growth"],
+        "behaviors": ["ROI-Focused Marketers"],
+        "demographics": {
+          "ageMin": 25,
+          "ageMax": 55
+        }
+      },
+      "customFields": {
+        "messageType": "benefit_focused",
+        "tonality": "results_driven",
+        "urgency": "medium"
+      }
+    },
+    {
+      "name": "Urgency-Driven",
+      "allocation": 33.34,
+      "headline": "Limited Time: 50% Off Marketing Automation",
+      "description": "Don't miss out! Transform your marketing with our award-winning automation platform. Holiday special ends December 31st.",
+      "image": "https://yourbusiness.com/images/holiday-special.jpg",
+      "callToAction": "Claim Holiday Deal",
+      "landingPageUrl": "https://yourbusiness.com/signup?utm_source=google&utm_campaign=holiday&utm_content=urgency&discount=holiday50",
+      "targetAudience": {
+        "interests": ["Marketing", "Business Software", "Deals and Promotions"],
+        "behaviors": ["Deal Seekers", "Holiday Shoppers"],
+        "demographics": {
+          "ageMin": 25,
+          "ageMax": 55
+        }
+      },
+      "customFields": {
+        "messageType": "urgency_focused",
+        "tonality": "exciting",
+        "urgency": "high",
+        "discount": "50%"
+      }
+    }
+  ],
+  "successCriteria": {
+    "primaryMetric": "conversion_rate",
+    "minimumImprovement": 15,
+    "winnerThreshold": 95,
+    "significanceLevel": 0.05,
+    "minimumTestDuration": 7,
+    "maximumTestDuration": 30
+  },
+  "autoOptimization": {
+    "enabled": true,
+    "pauseLowPerformers": true,
+    "reallocateBudget": true,
+    "promoteWinner": true,
+    "checkFrequency": "daily",
+    "rules": {
+      "poorPerformanceThreshold": 0.7,
+      "significanceCheckAfterDays": 5,
+      "minConversionsForSignificance": 50,
+      "budgetReallocationIncrement": 10
+    }
+  },
+  "notificationSettings": {
+    "emailRecipients": [
+      "marketing@yourbusiness.com",
+      "manager@yourbusiness.com"
+    ],
+    "slackChannel": "#marketing-alerts",
+    "notifyOnStart": true,
+    "notifyOnWinner": true,
+    "notifyOnCompletion": true,
+    "dailyUpdates": true
+  },
+  "testHypothesis": {
+    "hypothesis": "Headlines that emphasize specific benefits (ROI increase) or create urgency (limited time offer) will outperform generic feature-focused messaging in driving conversions during the holiday season.",
+    "expectedWinner": "Benefit-Focused",
+    "reasoning": "Holiday shoppers are typically more ROI-conscious and benefit-driven in their decision making, especially for business software purchases.",
+    "risksAndMitigations": [
+      {
+        "risk": "Holiday seasonality may affect normal user behavior",
+        "mitigation": "Run test for minimum 14 days to account for weekend variations"
+      },
+      {
+        "risk": "Urgency messaging might attract lower-quality leads",
+        "mitigation": "Monitor trial-to-paid conversion rates in post-test analysis"
+      }
+    ]
+  },
+  "startDate": "2024-12-01T09:00:00Z",
+  "estimatedEndDate": "2024-12-15T23:59:59Z",
+  "createdBy": "marketing-manager",
+  "approvedBy": "marketing-director",
+  "tags": [
+    "holiday-2024",
+    "headline-testing",
+    "conversion-optimization",
+    "seasonal-campaign"
+  ]
+}

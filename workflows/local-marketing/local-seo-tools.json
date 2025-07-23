@@ -1,0 +1,485 @@
+{
+  "name": "Local SEO Tools Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1
+            }
+          ]
+        },
+        "timezone": "America/New_York"
+      },
+      "id": "daily-seo-trigger",
+      "name": "Daily SEO Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Business Locations",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-business-locations",
+      "name": "Get Business Locations",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract location data and prepare for local SEO checks\nconst locations = items.map(item => item.json);\nconst processedLocations = [];\n\nlocations.forEach(location => {\n  if (location.business_name && location.address && location.city) {\n    processedLocations.push({\n      businessName: location.business_name,\n      address: location.address,\n      city: location.city,\n      state: location.state,\n      zip: location.zip,\n      phone: location.phone,\n      website: location.website,\n      categories: location.categories ? location.categories.split(',').map(c => c.trim()) : [],\n      targetKeywords: location.target_keywords ? location.target_keywords.split(',').map(k => k.trim()) : [],\n      currentRankings: location.current_rankings ? JSON.parse(location.current_rankings) : {},\n      lastUpdated: location.last_seo_update || '2020-01-01',\n      locationId: location.location_id || location.business_name.toLowerCase().replace(/[^a-z0-9]/g, '-')\n    });\n  }\n});\n\nreturn processedLocations.map(location => ({ json: location }));"
+      },
+      "id": "process-location-data",
+      "name": "Process Location Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "https://api.brightlocal.com/v4/rankings/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "api-key",
+              "value": "={{ $credentials.brightLocalApi.apiKey }}"
+            },
+            {
+              "name": "business-name",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "name": "city",
+              "value": "={{ $json.city }}"
+            },
+            {
+              "name": "state",
+              "value": "={{ $json.state }}"
+            },
+            {
+              "name": "keywords",
+              "value": "={{ $json.targetKeywords.join(',') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "check-local-rankings",
+      "name": "Check Local Rankings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        900,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze ranking changes and generate insights\nconst currentData = items[0].json;\nconst location = $('Process Location Data').first().json;\nconst previousRankings = location.currentRankings || {};\n\n// Process ranking data\nconst rankingAnalysis = {\n  locationId: location.locationId,\n  businessName: location.businessName,\n  checkDate: new Date().toISOString(),\n  rankings: {},\n  changes: {},\n  alerts: [],\n  recommendations: []\n};\n\n// Process each keyword ranking\nif (currentData.rankings) {\n  currentData.rankings.forEach(ranking => {\n    const keyword = ranking.keyword;\n    const currentRank = ranking.rank || 999;\n    const previousRank = previousRankings[keyword] || 999;\n    \n    rankingAnalysis.rankings[keyword] = currentRank;\n    rankingAnalysis.changes[keyword] = {\n      previous: previousRank,\n      current: currentRank,\n      change: previousRank - currentRank, // Positive = improvement\n      percentage: previousRank > 0 ? ((previousRank - currentRank) / previousRank * 100).toFixed(1) : 0\n    };\n    \n    // Generate alerts for significant changes\n    const change = previousRank - currentRank;\n    if (Math.abs(change) >= 5) {\n      rankingAnalysis.alerts.push({\n        type: change > 0 ? 'improvement' : 'decline',\n        keyword: keyword,\n        change: change,\n        message: `${keyword} ${change > 0 ? 'improved' : 'declined'} by ${Math.abs(change)} positions (${previousRank} → ${currentRank})`\n      });\n    }\n    \n    // Generate recommendations based on rankings\n    if (currentRank > 10) {\n      rankingAnalysis.recommendations.push({\n        type: 'content_optimization',\n        keyword: keyword,\n        priority: currentRank > 20 ? 'high' : 'medium',\n        action: `Create location-specific content targeting \"${keyword}\" in ${location.city}, ${location.state}`,\n        expectedImpact: 'Improve local search visibility'\n      });\n    }\n    \n    if (currentRank <= 3) {\n      rankingAnalysis.recommendations.push({\n        type: 'citation_building',\n        keyword: keyword,\n        priority: 'low',\n        action: `Build more citations to maintain top 3 position for \"${keyword}\"`,\n        expectedImpact: 'Maintain current ranking strength'\n      });\n    }\n  });\n}\n\n// Add general SEO recommendations\nif (rankingAnalysis.recommendations.length === 0) {\n  rankingAnalysis.recommendations.push({\n    type: 'general_optimization',\n    priority: 'medium',\n    action: 'Continue monitoring and maintaining current SEO efforts',\n    expectedImpact: 'Sustained local search performance'\n  });\n}\n\nreturn [{ json: rankingAnalysis }];"
+      },
+      "id": "analyze-ranking-changes",
+      "name": "Analyze Ranking Changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "https://api.brightlocal.com/v4/citations/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "api-key",
+              "value": "={{ $credentials.brightLocalApi.apiKey }}"
+            },
+            {
+              "name": "business-name",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "name": "address",
+              "value": "={{ $json.address }}"
+            },
+            {
+              "name": "city",
+              "value": "={{ $json.city }}"
+            },
+            {
+              "name": "state",
+              "value": "={{ $json.state }}"
+            },
+            {
+              "name": "zip",
+              "value": "={{ $json.zip }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "check-citations",
+      "name": "Check Citations & Listings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze citation data and identify opportunities\nconst citationData = items[0].json;\nconst location = $('Process Location Data').first().json;\n\nconst citationAnalysis = {\n  locationId: location.locationId,\n  businessName: location.businessName,\n  checkDate: new Date().toISOString(),\n  totalCitations: citationData.total_citations || 0,\n  activeCitations: citationData.active_citations || 0,\n  inconsistentCitations: citationData.inconsistent_citations || 0,\n  missingCitations: [],\n  opportunities: [],\n  urgentFixes: []\n};\n\n// Major citation sources to check\nconst majorSources = [\n  'Google My Business', 'Bing Places', 'Facebook', 'Yelp', 'Yellow Pages',\n  'Better Business Bureau', 'Foursquare', 'Apple Maps', 'TripAdvisor',\n  'Angie\\'s List', 'HomeAdvisor', 'Thumbtack'\n];\n\n// Check for missing citations on major platforms\nif (citationData.citations) {\n  const existingSources = citationData.citations.map(citation => citation.source);\n  \n  majorSources.forEach(source => {\n    if (!existingSources.includes(source)) {\n      citationAnalysis.missingCitations.push({\n        source: source,\n        priority: ['Google My Business', 'Bing Places', 'Facebook', 'Yelp'].includes(source) ? 'high' : 'medium',\n        estimatedImpact: 'Improved local search visibility'\n      });\n    }\n  });\n  \n  // Identify inconsistent information\n  citationData.citations.forEach(citation => {\n    const issues = [];\n    \n    if (citation.name && citation.name.toLowerCase() !== location.businessName.toLowerCase()) {\n      issues.push('Business name inconsistency');\n    }\n    \n    if (citation.phone && citation.phone !== location.phone) {\n      issues.push('Phone number inconsistency');\n    }\n    \n    if (citation.address && !citation.address.toLowerCase().includes(location.address.toLowerCase())) {\n      issues.push('Address inconsistency');\n    }\n    \n    if (issues.length > 0) {\n      citationAnalysis.urgentFixes.push({\n        source: citation.source,\n        issues: issues,\n        priority: 'high',\n        action: `Update ${citation.source} listing to match primary business information`\n      });\n    }\n  });\n}\n\n// Generate opportunities based on analysis\nif (citationAnalysis.totalCitations < 20) {\n  citationAnalysis.opportunities.push({\n    type: 'citation_building',\n    priority: 'high',\n    action: 'Build citations on industry-specific directories',\n    target: 30,\n    expectedImpact: 'Significant local SEO improvement'\n  });\n}\n\nif (citationAnalysis.inconsistentCitations > 0) {\n  citationAnalysis.opportunities.push({\n    type: 'citation_cleanup',\n    priority: 'high',\n    action: 'Fix inconsistent business information across all citations',\n    expectedImpact: 'Improved local search algorithm trust'\n  });\n}\n\nreturn [{ json: citationAnalysis }];"
+      },
+      "id": "analyze-citations",
+      "name": "Analyze Citations & Opportunities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate local content suggestions based on rankings and local trends\nconst location = $('Process Location Data').first().json;\nconst rankings = $('Analyze Ranking Changes').first().json;\n\n// Content suggestion engine\nconst contentSuggestions = {\n  locationId: location.locationId,\n  businessName: location.businessName,\n  generatedDate: new Date().toISOString(),\n  blogPosts: [],\n  socialMedia: [],\n  websitePages: [],\n  localEvents: []\n};\n\n// Base local keywords\nconst localModifiers = [\n  `in ${location.city}`,\n  `near ${location.city}`,\n  `${location.city} area`,\n  `${location.state}`,\n  `near me`,\n  `local`\n];\n\n// Generate blog post ideas\nlocation.targetKeywords.forEach(keyword => {\n  const currentRank = rankings.rankings[keyword] || 999;\n  \n  // High-priority content for poorly ranking keywords\n  if (currentRank > 10) {\n    contentSuggestions.blogPosts.push({\n      title: `Complete Guide to ${keyword} in ${location.city}, ${location.state}`,\n      targetKeyword: `${keyword} ${location.city}`,\n      priority: 'high',\n      estimatedLength: '1500-2000 words',\n      suggestedSections: [\n        `What to Know About ${keyword} in ${location.city}`,\n        `Top ${keyword} Services in ${location.city}`,\n        `Why Choose Local ${keyword} Providers`,\n        `${keyword} Costs in ${location.city}`,\n        `Frequently Asked Questions`\n      ],\n      callToAction: `Contact us for expert ${keyword} services in ${location.city}`\n    });\n  }\n  \n  // Seasonal content suggestions\n  const currentMonth = new Date().getMonth() + 1;\n  let seasonalAngle = '';\n  \n  if ([12, 1, 2].includes(currentMonth)) {\n    seasonalAngle = 'Winter';\n  } else if ([3, 4, 5].includes(currentMonth)) {\n    seasonalAngle = 'Spring';\n  } else if ([6, 7, 8].includes(currentMonth)) {\n    seasonalAngle = 'Summer';\n  } else {\n    seasonalAngle = 'Fall';\n  }\n  \n  contentSuggestions.blogPosts.push({\n    title: `${seasonalAngle} ${keyword} Tips for ${location.city} Residents`,\n    targetKeyword: `${seasonalAngle.toLowerCase()} ${keyword} ${location.city}`,\n    priority: 'medium',\n    estimatedLength: '800-1200 words',\n    timelyness: 'seasonal',\n    publishBy: `${seasonalAngle} season`\n  });\n});\n\n// Generate social media content ideas\nconst socialMediaTemplates = [\n  `Did you know that [interesting local fact about ${location.city}]? We're proud to serve this amazing community with top-quality {service}!`,\n  `${location.city} locals: Looking for reliable {service}? We've been serving our community for [years] and would love to help you too!`,\n  `Beautiful day in ${location.city}! Perfect weather for {seasonal service activity}. Give us a call if you need {service}!`,\n  `Shoutout to ${location.city}! We love being part of this incredible community. #${location.city} #LocalBusiness`,\n  `Pro tip for ${location.city} residents: [helpful tip related to services]. Need professional help? We're here for you!`\n];\n\nlocation.targetKeywords.slice(0, 3).forEach(keyword => {\n  socialMediaTemplates.forEach(template => {\n    contentSuggestions.socialMedia.push({\n      content: template.replace('{service}', keyword).replace('[years]', '5+'),\n      targetKeyword: keyword,\n      platform: ['Facebook', 'Instagram', 'Twitter'],\n      hashtags: [`#${location.city}`, `#${keyword.replace(/\\s+/g, '')}`, '#LocalBusiness', `#${location.state}`],\n      engagementGoal: 'Local brand awareness'\n    });\n  });\n});\n\n// Generate website page suggestions\ncontentSuggestions.websitePages.push({\n  pageName: `${location.city} Services`,\n  url: `/services/${location.city.toLowerCase().replace(/\\s+/g, '-')}`,\n  purpose: 'Local SEO landing page',\n  targetKeywords: location.targetKeywords.map(k => `${k} ${location.city}`),\n  requiredSections: [\n    'About Our Services',\n    `Why Choose Us in ${location.city}`,\n    'Service Areas',\n    'Local Testimonials',\n    'Contact Information'\n  ],\n  priority: 'high'\n});\n\n// Local event content opportunities\ncontentSuggestions.localEvents.push({\n  type: 'community_involvement',\n  suggestion: `Sponsor or participate in ${location.city} community events`,\n  contentOpportunity: 'Event coverage, before/after posts, community engagement',\n  seoValue: 'Local backlinks, community mentions, social signals',\n  priority: 'medium'\n});\n\nreturn [{ json: contentSuggestions }];"
+      },
+      "id": "generate-content-suggestions",
+      "name": "Generate Local Content Suggestions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.alerts && $json.alerts.length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "check-for-alerts",
+      "name": "Check for SEO Alerts",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "nodeCredentialType": "httpBasicAuth",
+        "requestMethod": "POST",
+        "url": "={{ $('Get Business Locations').item.json.alertWebhookUrl || 'https://hooks.zapier.com/hooks/catch/seo-alerts/' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "local_seo_alert"
+            },
+            {
+              "name": "locationId",
+              "value": "={{ $json.locationId }}"
+            },
+            {
+              "name": "businessName",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "name": "alerts",
+              "value": "={{ $json.alerts }}"
+            },
+            {
+              "name": "recommendations",
+              "value": "={{ $json.recommendations }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "name": "urgency",
+              "value": "={{ $json.alerts.some(alert => alert.type === 'decline') ? 'high' : 'medium' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-seo-alerts",
+      "name": "Send SEO Alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1560,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "SEO Performance Log",
+        "columnToMatchOn": "location_id",
+        "valueToMatchOn": "={{ $json.locationId }}",
+        "fieldsToUpdate": {
+          "location_id": "={{ $json.locationId }}",
+          "business_name": "={{ $json.businessName }}",
+          "check_date": "={{ $json.checkDate }}",
+          "total_citations": "={{ $('Analyze Citations & Opportunities').first().json.totalCitations }}",
+          "ranking_alerts": "={{ $json.alerts.length }}",
+          "content_suggestions": "={{ $('Generate Local Content Suggestions').first().json.blogPosts.length }}",
+          "urgent_fixes": "={{ $('Analyze Citations & Opportunities').first().json.urgentFixes.length }}",
+          "status": "completed"
+        },
+        "options": {}
+      },
+      "id": "update-seo-log",
+      "name": "Update SEO Performance Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1340,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Content Calendar",
+        "columnToMatchOn": "location_id",
+        "valueToMatchOn": "={{ $json.locationId }}",
+        "fieldsToUpdate": {
+          "location_id": "={{ $json.locationId }}",
+          "generated_date": "={{ $json.generatedDate }}",
+          "blog_post_suggestions": "={{ JSON.stringify($json.blogPosts) }}",
+          "social_media_ideas": "={{ JSON.stringify($json.socialMedia.slice(0, 10)) }}",
+          "website_page_suggestions": "={{ JSON.stringify($json.websitePages) }}",
+          "local_event_opportunities": "={{ JSON.stringify($json.localEvents) }}",
+          "status": "pending_review"
+        },
+        "options": {}
+      },
+      "id": "update-content-calendar",
+      "name": "Update Content Calendar",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1120,
+        600
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily SEO Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Business Locations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Business Locations": {
+      "main": [
+        [
+          {
+            "node": "Process Location Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Location Data": {
+      "main": [
+        [
+          {
+            "node": "Check Local Rankings",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check Citations & Listings",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Local Content Suggestions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Local Rankings": {
+      "main": [
+        [
+          {
+            "node": "Analyze Ranking Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Ranking Changes": {
+      "main": [
+        [
+          {
+            "node": "Check for SEO Alerts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update SEO Performance Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Citations & Listings": {
+      "main": [
+        [
+          {
+            "node": "Analyze Citations & Opportunities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Citations & Opportunities": {
+      "main": [
+        [
+          {
+            "node": "Update SEO Performance Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Local Content Suggestions": {
+      "main": [
+        [
+          {
+            "node": "Update Content Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for SEO Alerts": {
+      "main": [
+        [
+          {
+            "node": "Send SEO Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "local-seo-automation",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "local-marketing",
+      "name": "Local Marketing"
+    }
+  ]
+}

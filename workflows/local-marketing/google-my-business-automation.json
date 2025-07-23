@@ -1,0 +1,482 @@
+{
+  "name": "Google My Business Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "resource": "business",
+        "returnAll": true
+      },
+      "id": "get-gmb-locations",
+      "name": "Get GMB Locations",
+      "type": "n8n-nodes-base.googleMyBusiness",
+      "typeVersion": 1,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleMyBusinessOAuth2Api": {
+          "id": "google-my-business-oauth2",
+          "name": "Google My Business OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.reviewSummary && $json.reviewSummary.reviewCount > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-for-new-reviews",
+      "name": "Check for New Reviews",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "resource": "review",
+        "locationId": "={{ $json.name.split('/')[3] }}",
+        "returnAll": true
+      },
+      "id": "get-reviews",
+      "name": "Get Reviews",
+      "type": "n8n-nodes-base.googleMyBusiness",
+      "typeVersion": 1,
+      "position": [
+        900,
+        200
+      ],
+      "credentials": {
+        "googleMyBusinessOAuth2Api": {
+          "id": "google-my-business-oauth2",
+          "name": "Google My Business OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check for reviews that need responses\nconst reviews = items.map(item => item.json);\nconst unrespondedReviews = reviews.filter(review => \n  !review.reviewReply && \n  new Date(review.createTime) > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // Last 7 days\n);\n\n// Generate AI responses for reviews\nconst reviewsWithResponses = unrespondedReviews.map(review => {\n  let responseText = '';\n  \n  if (review.starRating && review.starRating.value >= 4) {\n    // Positive review response\n    responseText = `Thank you so much for your wonderful ${review.starRating.value}-star review! We're thrilled to hear about your positive experience. Your feedback means the world to us and motivates our team to continue providing excellent service. We look forward to serving you again soon!`;\n  } else if (review.starRating && review.starRating.value <= 3) {\n    // Negative review response\n    responseText = `Thank you for taking the time to share your feedback. We sincerely apologize that your experience didn't meet your expectations. We take all feedback seriously and would love the opportunity to make this right. Please contact us directly so we can address your concerns and improve our service.`;\n  } else {\n    // Neutral or no rating\n    responseText = `Thank you for your review and for choosing our business. We appreciate your feedback and are always looking for ways to improve our service. If you have any specific suggestions or concerns, please don't hesitate to reach out to us directly.`;\n  }\n  \n  return {\n    ...review,\n    suggestedResponse: responseText,\n    needsResponse: true\n  };\n});\n\nreturn reviewsWithResponses.map(review => ({ json: review }));"
+      },
+      "id": "analyze-reviews",
+      "name": "Analyze Reviews & Generate Responses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "resource": "review",
+        "locationId": "={{ $json.name.split('/')[1] }}",
+        "reviewId": "={{ $json.name.split('/')[3] }}",
+        "comment": "={{ $json.suggestedResponse }}"
+      },
+      "id": "post-review-reply",
+      "name": "Post Review Reply",
+      "type": "n8n-nodes-base.googleMyBusiness",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        200
+      ],
+      "credentials": {
+        "googleMyBusinessOAuth2Api": {
+          "id": "google-my-business-oauth2",
+          "name": "Google My Business OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate automated posts for Google My Business\nconst locations = items.map(item => item.json);\nconst currentHour = new Date().getHours();\nconst dayOfWeek = new Date().getDay();\n\n// Define post templates\nconst postTemplates = {\n  monday: {\n    morning: \"Start your week right! We're here to help you achieve your goals. What can we assist you with today? 💪 #MondayMotivation\",\n    afternoon: \"Midday check-in! Remember, we're here to support you throughout the week. Stop by or give us a call! 📞\",\n    evening: \"Wrapping up Monday strong! Don't forget - we're here for all your needs. See you tomorrow! ✨\"\n  },\n  tuesday: {\n    morning: \"Tuesday vibes! Ready to tackle new challenges together. Our team is here to help! 🚀\",\n    afternoon: \"Tuesday afternoon power hour! Let us help you accomplish more today. 💼\",\n    evening: \"Another productive Tuesday! Thanks to all our amazing customers. 🙏\"\n  },\n  wednesday: {\n    morning: \"Hump day is here! We're energized and ready to serve you better than ever. 🐪\",\n    afternoon: \"Wednesday wisdom: Great service never goes out of style. Experience the difference! ⭐\",\n    evening: \"Midweek milestone achieved! We appreciate your continued trust in our services. 💯\"\n  },\n  thursday: {\n    morning: \"Thursday thoughts: Excellence is not an act, but a habit. We live by this daily! 🎯\",\n    afternoon: \"Thursday momentum! Keep pushing forward - we're here to support your journey. 🏃‍♂️\",\n    evening: \"Thursday success stories are made here! Join our family of satisfied customers. 👨‍👩‍👧‍👦\"\n  },\n  friday: {\n    morning: \"Friday feeling fantastic! Let's finish the week strong together. 🎉\",\n    afternoon: \"TGIF! Celebrate with exceptional service that you deserve. 🥳\",\n    evening: \"Friday night done right! Thanks for making our week amazing. Weekend ready! 🌟\"\n  },\n  saturday: {\n    morning: \"Saturday service with a smile! Weekend plans? We're here to help make them happen! 😊\",\n    afternoon: \"Saturday afternoon excellence! Because great service doesn't take weekends off. 🏆\",\n    evening: \"Saturday night special! Grateful for our wonderful community. 💝\"\n  },\n  sunday: {\n    morning: \"Sunday serenity! Planning for the week ahead? Let us be part of your success story. 🌅\",\n    afternoon: \"Sunday funday! Even on rest days, we're thinking of ways to serve you better. 🛋️\",\n    evening: \"Sunday night reflection: Another week of serving amazing customers like you! 🌙\"\n  }\n};\n\nconst days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];\nconst timeOfDay = currentHour < 12 ? 'morning' : currentHour < 17 ? 'afternoon' : 'evening';\nconst currentDay = days[dayOfWeek];\n\n// Create posts for each location\nconst postsToCreate = locations.map(location => {\n  const postContent = postTemplates[currentDay][timeOfDay];\n  \n  return {\n    locationId: location.name.split('/')[3],\n    locationName: location.title,\n    postContent: postContent,\n    postType: 'STANDARD',\n    mediaType: 'PHOTO', // Can be enhanced with actual photos\n    callToAction: {\n      actionType: 'CALL',\n      text: 'Call Now'\n    },\n    scheduledTime: new Date().toISOString()\n  };\n});\n\nreturn postsToCreate.map(post => ({ json: post }));"
+      },
+      "id": "generate-posts",
+      "name": "Generate Automated Posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "post",
+        "locationId": "={{ $json.locationId }}",
+        "topicType": "STANDARD",
+        "languageCode": "en-US",
+        "summary": "={{ $json.postContent }}",
+        "callToAction": "CALL",
+        "additionalFields": {
+          "media": []
+        }
+      },
+      "id": "create-gmb-post",
+      "name": "Create GMB Post",
+      "type": "n8n-nodes-base.googleMyBusiness",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        400
+      ],
+      "credentials": {
+        "googleMyBusinessOAuth2Api": {
+          "id": "google-my-business-oauth2",
+          "name": "Google My Business OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "resource": "business",
+        "locationId": "={{ $json.name.split('/')[3] }}"
+      },
+      "id": "get-business-info",
+      "name": "Get Business Info",
+      "type": "n8n-nodes-base.googleMyBusiness",
+      "typeVersion": 1,
+      "position": [
+        900,
+        600
+      ],
+      "credentials": {
+        "googleMyBusinessOAuth2Api": {
+          "id": "google-my-business-oauth2",
+          "name": "Google My Business OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if business information needs updates\nconst businessInfo = items[0].json;\nconst currentDate = new Date();\nconst lastUpdated = new Date(businessInfo.metadata?.updateTime || '2020-01-01');\nconst daysSinceUpdate = Math.floor((currentDate - lastUpdated) / (1000 * 60 * 60 * 24));\n\n// Define what to update based on business type and season\nconst updates = [];\nconst currentMonth = currentDate.getMonth() + 1;\nconst isHolidaySeason = [11, 12, 1].includes(currentMonth); // Nov, Dec, Jan\nconst isSummer = [6, 7, 8].includes(currentMonth); // Jun, Jul, Aug\n\n// Check hours (should be updated at least monthly)\nif (daysSinceUpdate > 30) {\n  updates.push({\n    field: 'hours',\n    action: 'verify_current_hours',\n    priority: 'high'\n  });\n}\n\n// Seasonal description updates\nlet seasonalKeywords = [];\nif (isHolidaySeason) {\n  seasonalKeywords = ['holiday', 'festive', 'celebration', 'year-end', 'special offers'];\n} else if (isSummer) {\n  seasonalKeywords = ['summer', 'vacation', 'outdoor', 'sunny', 'refresh'];\n} else {\n  seasonalKeywords = ['professional', 'reliable', 'trusted', 'quality', 'service'];\n}\n\n// Check if description needs seasonal updates\nconst currentDescription = businessInfo.profile?.description || '';\nconst hasSeasonalContent = seasonalKeywords.some(keyword => \n  currentDescription.toLowerCase().includes(keyword)\n);\n\nif (!hasSeasonalContent) {\n  updates.push({\n    field: 'description',\n    action: 'add_seasonal_content',\n    keywords: seasonalKeywords,\n    priority: 'medium'\n  });\n}\n\n// Phone number verification (quarterly)\nif (daysSinceUpdate > 90) {\n  updates.push({\n    field: 'phone',\n    action: 'verify_phone_number',\n    priority: 'high'\n  });\n}\n\n// Website URL check (monthly)\nif (daysSinceUpdate > 30) {\n  updates.push({\n    field: 'website',\n    action: 'verify_website_url',\n    priority: 'medium'\n  });\n}\n\n// Photos update (weekly)\nif (daysSinceUpdate > 7) {\n  updates.push({\n    field: 'photos',\n    action: 'add_recent_photos',\n    priority: 'low'\n  });\n}\n\nreturn [{\n  json: {\n    locationId: businessInfo.name.split('/')[3],\n    businessName: businessInfo.title,\n    lastUpdated: lastUpdated,\n    daysSinceUpdate: daysSinceUpdate,\n    requiredUpdates: updates,\n    urgentUpdates: updates.filter(u => u.priority === 'high').length,\n    currentSeason: isHolidaySeason ? 'holiday' : isSummer ? 'summer' : 'regular'\n  }\n}];"
+      },
+      "id": "analyze-profile-updates",
+      "name": "Analyze Profile Updates Needed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.urgentUpdates }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-urgent-updates",
+      "name": "Check for Urgent Updates",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "nodeCredentialType": "httpBasicAuth",
+        "requestMethod": "POST",
+        "url": "={{ $('Get GMB Locations').item.json.webhookUrl || 'https://hooks.zapier.com/hooks/catch/your-webhook-url/' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "gmb_urgent_update_required"
+            },
+            {
+              "name": "locationId",
+              "value": "={{ $json.locationId }}"
+            },
+            {
+              "name": "businessName",
+              "value": "={{ $json.businessName }}"
+            },
+            {
+              "name": "urgentUpdates",
+              "value": "={{ $json.urgentUpdates }}"
+            },
+            {
+              "name": "requiredActions",
+              "value": "={{ $json.requiredUpdates }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-urgent-update-alert",
+      "name": "Send Urgent Update Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1560,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "GMB Automation Log",
+        "columnToMatchOn": "timestamp",
+        "valueToMatchOn": "={{ new Date().toISOString().split('T')[0] }}",
+        "fieldsToUpdate": {
+          "timestamp": "={{ new Date().toISOString() }}",
+          "posts_created": "={{ $('Create GMB Post').itemMatching(0).json.length || 0 }}",
+          "reviews_responded": "={{ $('Post Review Reply').itemMatching(0).json.length || 0 }}",
+          "urgent_updates": "={{ $('Check for Urgent Updates').itemMatching(0).json.urgentUpdates || 0 }}",
+          "status": "completed"
+        },
+        "options": {}
+      },
+      "id": "log-automation-results",
+      "name": "Log Automation Results",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1560,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get GMB Locations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get GMB Locations": {
+      "main": [
+        [
+          {
+            "node": "Check for New Reviews",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Automated Posts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Business Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for New Reviews": {
+      "main": [
+        [
+          {
+            "node": "Get Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Reviews": {
+      "main": [
+        [
+          {
+            "node": "Analyze Reviews & Generate Responses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Reviews & Generate Responses": {
+      "main": [
+        [
+          {
+            "node": "Post Review Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Review Reply": {
+      "main": [
+        [
+          {
+            "node": "Log Automation Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Automated Posts": {
+      "main": [
+        [
+          {
+            "node": "Create GMB Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create GMB Post": {
+      "main": [
+        [
+          {
+            "node": "Log Automation Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Business Info": {
+      "main": [
+        [
+          {
+            "node": "Analyze Profile Updates Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Profile Updates Needed": {
+      "main": [
+        [
+          {
+            "node": "Check for Urgent Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Urgent Updates": {
+      "main": [
+        [
+          {
+            "node": "Send Urgent Update Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "gmb-automation",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "local-marketing",
+      "name": "Local Marketing"
+    }
+  ]
+}

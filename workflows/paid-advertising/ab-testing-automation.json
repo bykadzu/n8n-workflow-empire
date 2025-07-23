@@ -1,0 +1,707 @@
+{
+  "name": "A/B Testing Automation Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "start-ab-test",
+        "options": {}
+      },
+      "id": "ab-test-trigger",
+      "name": "A/B Test Launch Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "start-ab-test"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process A/B test configuration\nconst testConfig = items[0].json;\n\n// Validate required fields\nif (!testConfig.testName) {\n  throw new Error('Test name is required');\n}\n\nif (!testConfig.variants || testConfig.variants.length < 2) {\n  throw new Error('At least 2 variants are required for A/B testing');\n}\n\nif (!testConfig.campaignId) {\n  throw new Error('Campaign ID is required');\n}\n\n// Process test configuration\nconst processedTest = {\n  testId: `abtest_${Date.now()}`,\n  testName: testConfig.testName,\n  campaignId: testConfig.campaignId,\n  platform: testConfig.platform || 'google', // 'google', 'facebook', 'instagram'\n  testType: testConfig.testType || 'creative', // 'creative', 'audience', 'bidding', 'landing_page'\n  \n  // Test configuration\n  duration: {\n    days: testConfig.durationDays || 7,\n    minimumSampleSize: testConfig.minimumSampleSize || 1000,\n    confidenceLevel: testConfig.confidenceLevel || 95\n  },\n  \n  // Budget allocation (equal split by default)\n  budgetAllocation: testConfig.budgetAllocation || 'equal',\n  totalBudget: testConfig.totalBudget || 1000,\n  \n  // Variants configuration\n  variants: testConfig.variants.map((variant, index) => ({\n    variantId: `variant_${index + 1}`,\n    name: variant.name || `Variant ${String.fromCharCode(65 + index)}`, // A, B, C, etc.\n    allocation: variant.allocation || (100 / testConfig.variants.length), // Equal split\n    configuration: {\n      headline: variant.headline || '',\n      description: variant.description || '',\n      image: variant.image || '',\n      video: variant.video || '',\n      callToAction: variant.callToAction || '',\n      landingPageUrl: variant.landingPageUrl || '',\n      targetAudience: variant.targetAudience || {},\n      biddingStrategy: variant.biddingStrategy || {},\n      customFields: variant.customFields || {}\n    },\n    performance: {\n      impressions: 0,\n      clicks: 0,\n      conversions: 0,\n      cost: 0,\n      ctr: 0,\n      cpa: 0,\n      conversionRate: 0,\n      significance: 0\n    },\n    status: 'active'\n  })),\n  \n  // Success criteria\n  successCriteria: {\n    primaryMetric: testConfig.primaryMetric || 'conversion_rate',\n    minimumImprovement: testConfig.minimumImprovement || 10, // 10% improvement\n    secondaryMetrics: testConfig.secondaryMetrics || ['ctr', 'cpa'],\n    winnerThreshold: testConfig.winnerThreshold || 95 // 95% confidence\n  },\n  \n  // Auto-optimization rules\n  autoOptimization: {\n    enabled: testConfig.autoOptimization !== false,\n    pauseLowPerformers: testConfig.pauseLowPerformers !== false,\n    reallocateBudget: testConfig.reallocateBudget !== false,\n    promoteWinner: testConfig.promoteWinner !== false,\n    checkFrequency: testConfig.checkFrequency || 'daily' // 'hourly', 'daily', 'weekly'\n  },\n  \n  // Metadata\n  createdAt: new Date().toISOString(),\n  startDate: testConfig.startDate || new Date().toISOString(),\n  estimatedEndDate: new Date(Date.now() + (testConfig.durationDays || 7) * 24 * 60 * 60 * 1000).toISOString(),\n  status: 'pending_launch',\n  createdBy: testConfig.createdBy || 'system'\n};\n\nreturn [{ json: processedTest }];"
+      },
+      "id": "process-test-config",
+      "name": "Process A/B Test Configuration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "google",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-google-platform",
+      "name": "Is Google Platform?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create Google Ads variants for A/B testing\nconst testConfig = items[0].json;\n\n// Generate Google Ads creative variations\nconst googleVariants = testConfig.variants.map(variant => {\n  const adGroupName = `${testConfig.testName} - ${variant.name}`;\n  \n  return {\n    ...variant,\n    platformSpecific: {\n      adGroup: {\n        name: adGroupName,\n        campaignId: testConfig.campaignId,\n        maxCpc: (testConfig.totalBudget / testConfig.variants.length) / 1000, // Rough CPC estimate\n        status: 'ENABLED'\n      },\n      ads: [{\n        adType: 'EXPANDED_TEXT_AD',\n        headlines: [\n          variant.configuration.headline,\n          variant.configuration.headline + ' - Quality Service',\n          'Professional Solutions'\n        ],\n        descriptions: [\n          variant.configuration.description,\n          'Contact us today for expert assistance.'\n        ],\n        path1: 'services',\n        path2: 'contact',\n        finalUrls: [variant.configuration.landingPageUrl || 'https://yourbusiness.com'],\n        status: 'ENABLED'\n      }],\n      keywords: [\n        { text: testConfig.testName.toLowerCase(), matchType: 'PHRASE' },\n        { text: 'quality service', matchType: 'BROAD' },\n        { text: 'professional solutions', matchType: 'EXACT' }\n      ],\n      budget: {\n        dailyBudget: (testConfig.totalBudget / testConfig.duration.days) * (variant.allocation / 100),\n        currency: 'USD'\n      }\n    }\n  };\n});\n\nreturn [{\n  json: {\n    ...testConfig,\n    variants: googleVariants,\n    platformCreated: 'google',\n    status: 'variants_created'\n  }\n}];"
+      },
+      "id": "create-google-variants",
+      "name": "Create Google Ads Variants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "facebook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-facebook-platform",
+      "name": "Is Facebook Platform?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create Facebook/Instagram variants for A/B testing\nconst testConfig = items[0].json;\n\n// Generate Facebook Ads creative variations\nconst facebookVariants = testConfig.variants.map(variant => {\n  const adSetName = `${testConfig.testName} - ${variant.name}`;\n  \n  return {\n    ...variant,\n    platformSpecific: {\n      adSet: {\n        name: adSetName,\n        campaignId: testConfig.campaignId,\n        targeting: {\n          ageMin: 18,\n          ageMax: 65,\n          genders: [1, 2], // All genders\n          geoLocations: { countries: ['US'] },\n          interests: variant.configuration.targetAudience.interests || [],\n          behaviors: variant.configuration.targetAudience.behaviors || []\n        },\n        billingEvent: 'IMPRESSIONS',\n        optimizationGoal: 'OFFSITE_CONVERSIONS',\n        bidAmount: Math.round((testConfig.totalBudget / testConfig.variants.length) / 30 * 100), // Daily budget in cents\n        dailyBudget: Math.round((testConfig.totalBudget / testConfig.duration.days) * (variant.allocation / 100) * 100),\n        status: 'ACTIVE'\n      },\n      ads: [{\n        name: `${variant.name} - Creative`,\n        adsetId: '', // Will be filled after ad set creation\n        creative: {\n          name: `${variant.name} - Creative`,\n          objectStorySpec: {\n            pageId: '{{ $credentials.facebookMarketing.pageId }}',\n            linkData: {\n              message: variant.configuration.description,\n              link: variant.configuration.landingPageUrl || 'https://yourbusiness.com',\n              name: variant.configuration.headline,\n              description: variant.configuration.description,\n              imageUrl: variant.configuration.image || 'https://via.placeholder.com/1200x628/4285f4/ffffff?text=Your+Business',\n              callToAction: {\n                type: variant.configuration.callToAction || 'LEARN_MORE'\n              }\n            }\n          }\n        },\n        status: 'ACTIVE'\n      }],\n      budget: {\n        dailyBudget: (testConfig.totalBudget / testConfig.duration.days) * (variant.allocation / 100),\n        currency: 'USD'\n      }\n    }\n  };\n});\n\nreturn [{\n  json: {\n    ...testConfig,\n    variants: facebookVariants,\n    platformCreated: 'facebook',\n    status: 'variants_created'\n  }\n}];"
+      },
+      "id": "create-facebook-variants",
+      "name": "Create Facebook/Instagram Variants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "mergeByPosition"
+      },
+      "id": "merge-variants",
+      "name": "Merge Platform Variants",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "AB Test Tracker",
+        "columnToMatchOn": "test_id",
+        "valueToMatchOn": "={{ $json.testId }}",
+        "fieldsToUpdate": {
+          "test_id": "={{ $json.testId }}",
+          "test_name": "={{ $json.testName }}",
+          "campaign_id": "={{ $json.campaignId }}",
+          "platform": "={{ $json.platform }}",
+          "test_type": "={{ $json.testType }}",
+          "num_variants": "={{ $json.variants.length }}",
+          "total_budget": "={{ $json.totalBudget }}",
+          "duration_days": "={{ $json.duration.days }}",
+          "primary_metric": "={{ $json.successCriteria.primaryMetric }}",
+          "start_date": "={{ $json.startDate }}",
+          "estimated_end_date": "={{ $json.estimatedEndDate }}",
+          "status": "={{ $json.status }}",
+          "created_by": "={{ $json.createdBy }}",
+          "created_at": "={{ $json.createdAt }}",
+          "auto_optimization": "={{ $json.autoOptimization.enabled }}",
+          "variants_config": "={{ JSON.stringify($json.variants.map(v => ({name: v.name, allocation: v.allocation}))) }}"
+        },
+        "options": {}
+      },
+      "id": "log-ab-test",
+      "name": "Log A/B Test Creation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1340,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "performance-monitoring",
+      "name": "A/B Test Performance Monitoring",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "AB Test Tracker",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-active-tests",
+      "name": "Get Active A/B Tests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        700
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter active A/B tests that need monitoring\nconst tests = items.map(item => item.json);\nconst activeTests = tests.filter(test => \n  test.status === 'variants_created' || test.status === 'running'\n);\n\n// Process each test for performance monitoring\nconst testsForMonitoring = activeTests.map(test => {\n  const now = new Date();\n  const startDate = new Date(test.start_date);\n  const endDate = new Date(test.estimated_end_date);\n  const daysSinceStart = Math.floor((now - startDate) / (1000 * 60 * 60 * 24));\n  const daysRemaining = Math.floor((endDate - now) / (1000 * 60 * 60 * 24));\n  \n  return {\n    ...test,\n    monitoring: {\n      daysSinceStart: daysSinceStart,\n      daysRemaining: daysRemaining,\n      progressPercentage: Math.min(100, (daysSinceStart / test.duration_days) * 100),\n      needsDataCollection: true,\n      readyForAnalysis: daysSinceStart >= 3 // Need at least 3 days of data\n    }\n  };\n});\n\nreturn testsForMonitoring.map(test => ({ json: test }));"
+      },
+      "id": "filter-tests-for-monitoring",
+      "name": "Filter Tests for Monitoring",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "google",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "monitor-google-tests",
+      "name": "Monitor Google Tests?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "POST",
+        "url": "https://googleads.googleapis.com/v14/customers/{{ $credentials.googleAds.customerId }}/googleAds:searchStream",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "SELECT campaign.id, ad_group.id, ad_group.name, metrics.impressions, metrics.clicks, metrics.conversions, metrics.cost_micros, metrics.click_through_rate, metrics.conversion_rate FROM ad_group WHERE campaign.id = {{ $json.campaign_id }} AND segments.date DURING LAST_7_DAYS"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "collect-google-performance",
+      "name": "Collect Google Performance Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1120,
+        600
+      ],
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "google-oauth2",
+          "name": "Google OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze Google Ads A/B test performance\nconst performanceData = items[0].json;\nconst testData = $('Filter Tests for Monitoring').first().json;\n\nconst analysis = {\n  testId: testData.test_id,\n  testName: testData.test_name,\n  platform: 'google',\n  analyzedAt: new Date().toISOString(),\n  variants: [],\n  winner: null,\n  significance: null,\n  recommendations: [],\n  readyForPromotion: false\n};\n\n// Parse variants configuration\nlet variantsConfig = [];\ntry {\n  variantsConfig = JSON.parse(testData.variants_config || '[]');\n} catch (e) {\n  variantsConfig = [];\n}\n\n// Process performance data for each variant\nif (performanceData.results) {\n  performanceData.results.forEach((result, index) => {\n    const adGroup = result.adGroup;\n    const metrics = result.metrics;\n    \n    const variantPerformance = {\n      variantId: `variant_${index + 1}`,\n      variantName: variantsConfig[index]?.name || adGroup.name,\n      adGroupId: adGroup.id,\n      performance: {\n        impressions: metrics.impressions || 0,\n        clicks: metrics.clicks || 0,\n        conversions: metrics.conversions || 0,\n        cost: (metrics.costMicros || 0) / 1000000,\n        ctr: (metrics.clickThroughRate || 0) * 100,\n        conversionRate: (metrics.conversionRate || 0) * 100,\n        cpa: metrics.conversions > 0 ? ((metrics.costMicros || 0) / 1000000) / metrics.conversions : 0\n      },\n      score: 0 // Will be calculated based on primary metric\n    };\n    \n    // Calculate variant score based on primary metric\n    switch (testData.primary_metric) {\n      case 'conversion_rate':\n        variantPerformance.score = variantPerformance.performance.conversionRate;\n        break;\n      case 'ctr':\n        variantPerformance.score = variantPerformance.performance.ctr;\n        break;\n      case 'cpa':\n        variantPerformance.score = variantPerformance.performance.cpa > 0 ? 1000 / variantPerformance.performance.cpa : 0;\n        break;\n      default:\n        variantPerformance.score = variantPerformance.performance.conversions;\n    }\n    \n    analysis.variants.push(variantPerformance);\n  });\n}\n\n// Statistical significance calculation (simplified)\nif (analysis.variants.length >= 2) {\n  const sortedVariants = [...analysis.variants].sort((a, b) => b.score - a.score);\n  const winner = sortedVariants[0];\n  const control = sortedVariants[1];\n  \n  if (winner.performance.conversions >= 50 && control.performance.conversions >= 50) {\n    // Simplified significance calculation\n    const improvementRate = ((winner.score - control.score) / control.score) * 100;\n    const sampleSizeAdequate = winner.performance.impressions >= 1000 && control.performance.impressions >= 1000;\n    \n    analysis.winner = winner;\n    analysis.significance = Math.min(99, Math.max(0, 70 + improvementRate)); // Simplified calculation\n    analysis.readyForPromotion = sampleSizeAdequate && analysis.significance >= 95 && improvementRate >= 10;\n    \n    // Generate recommendations\n    if (analysis.readyForPromotion) {\n      analysis.recommendations.push({\n        type: 'promote_winner',\n        priority: 'high',\n        action: `Promote ${winner.variantName} - it shows ${improvementRate.toFixed(1)}% improvement`,\n        expectedImpact: `${improvementRate.toFixed(1)}% improvement in ${testData.primary_metric}`\n      });\n    } else if (improvementRate < 5) {\n      analysis.recommendations.push({\n        type: 'extend_test',\n        priority: 'medium',\n        action: 'Extend test duration - no clear winner yet',\n        expectedImpact: 'More data for statistical significance'\n      });\n    } else {\n      analysis.recommendations.push({\n        type: 'continue_monitoring',\n        priority: 'low',\n        action: 'Continue monitoring - promising results but need more data',\n        expectedImpact: 'Achieve statistical significance'\n      });\n    }\n  }\n}\n\n// Budget reallocation recommendations\nif (analysis.variants.length > 0) {\n  const topPerformer = analysis.variants.reduce((best, current) => \n    current.score > best.score ? current : best\n  );\n  \n  const poorPerformers = analysis.variants.filter(v => \n    v.score < topPerformer.score * 0.7 && v.performance.impressions > 500\n  );\n  \n  if (poorPerformers.length > 0) {\n    analysis.recommendations.push({\n      type: 'reallocate_budget',\n      priority: 'medium',\n      action: `Reduce budget for underperforming variants: ${poorPerformers.map(p => p.variantName).join(', ')}`,\n      expectedImpact: 'Improve overall test efficiency'\n    });\n  }\n}\n\nreturn [{ json: analysis }];"
+      },
+      "id": "analyze-test-performance",
+      "name": "Analyze A/B Test Performance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.readyForPromotion }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-promotion-ready",
+      "name": "Ready for Winner Promotion?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Implement winner promotion logic\nconst analysis = items[0].json;\nconst winner = analysis.winner;\n\n// Create promotion strategy\nconst promotionStrategy = {\n  testId: analysis.testId,\n  winnerVariant: winner,\n  promotionActions: [],\n  budgetReallocation: {},\n  creativeOptimization: {}\n};\n\n// Budget reallocation strategy\npromotionStrategy.budgetReallocation = {\n  winnerBudgetIncrease: 150, // Increase winner budget by 50%\n  loserBudgetDecrease: 50,   // Decrease loser budgets by 50%\n  totalBudgetReallocation: true\n};\n\n// Creative optimization strategy\npromotionStrategy.creativeOptimization = {\n  pauseLosers: true,\n  scaleWinner: true,\n  createSimilarVariants: true,\n  expandTargeting: winner.performance.ctr > 3 // Expand if CTR is good\n};\n\n// Generate promotion actions\npromotionStrategy.promotionActions = [\n  {\n    action: 'pause_losing_variants',\n    description: 'Pause underperforming variants to focus budget on winner',\n    priority: 'high'\n  },\n  {\n    action: 'increase_winner_budget',\n    description: `Increase budget for ${winner.variantName} by 50%`,\n    priority: 'high'\n  },\n  {\n    action: 'expand_winner_targeting',\n    description: 'Expand targeting for winning variant to reach more audience',\n    priority: 'medium'\n  },\n  {\n    action: 'create_winner_variations',\n    description: 'Create new test variants based on winning elements',\n    priority: 'low'\n  }\n];\n\nreturn [{\n  json: {\n    ...analysis,\n    promotionStrategy: promotionStrategy,\n    promotionTimestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "implement-winner-promotion",
+      "name": "Implement Winner Promotion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "marketing-team@yourbusiness.com",
+        "subject": "🎯 A/B Test Winner Detected: {{ $json.testName }}",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n    <style>\n        body { font-family: Arial, sans-serif; color: #333; line-height: 1.6; }\n        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; text-align: center; border-radius: 8px; }\n        .winner-card { background: #d4edda; border: 1px solid #c3e6cb; border-radius: 8px; padding: 20px; margin: 20px 0; }\n        .performance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin: 20px 0; }\n        .metric-card { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; padding: 15px; text-align: center; }\n        .metric-value { font-size: 2em; font-weight: bold; color: #28a745; }\n        .action-item { background: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; margin: 10px 0; }\n        .significance { font-size: 1.2em; font-weight: bold; color: #dc3545; }\n    </style>\n</head>\n<body>\n    <div class=\"header\">\n        <h1>🎯 A/B Test Winner Detected!</h1>\n        <h2>{{ $json.testName }}</h2>\n        <div class=\"significance\">{{ $json.significance.toFixed(1) }}% Statistical Significance</div>\n    </div>\n    \n    <div class=\"winner-card\">\n        <h3>🏆 Winning Variant: {{ $json.winner.variantName }}</h3>\n        <p><strong>Performance Improvement:</strong> \n        {% set improvement = ((($json.winner.score - $json.variants[1].score) / $json.variants[1].score) * 100) %}\n        {{ improvement.toFixed(1) }}% better than control\n        </p>\n    </div>\n    \n    <h3>Performance Comparison</h3>\n    <div class=\"performance-grid\">\n        {% for variant in $json.variants %}\n            <div class=\"metric-card {{ variant.variantName === $json.winner.variantName ? 'winner' : '' }}\">\n                <h4>{{ variant.variantName }}</h4>\n                <div class=\"metric-value\">{{ variant.performance.conversions }}</div>\n                <div>Conversions</div>\n                <p>CTR: {{ variant.performance.ctr.toFixed(2) }}%</p>\n                <p>Conv Rate: {{ variant.performance.conversionRate.toFixed(2) }}%</p>\n                <p>CPA: ${{ variant.performance.cpa.toFixed(2) }}</p>\n            </div>\n        {% endfor %}\n    </div>\n    \n    <h3>🚀 Recommended Actions</h3>\n    {% for recommendation in $json.recommendations %}\n        <div class=\"action-item\">\n            <h4>{{ recommendation.type.replace('_', ' ').toUpperCase() }} ({{ recommendation.priority.toUpperCase() }})</h4>\n            <p><strong>Action:</strong> {{ recommendation.action }}</p>\n            <p><strong>Expected Impact:</strong> {{ recommendation.expectedImpact }}</p>\n        </div>\n    {% endfor %}\n    \n    {% if $json.promotionStrategy %}\n        <h3>📈 Promotion Strategy</h3>\n        <div style=\"background: #e7f3ff; padding: 15px; border-radius: 8px;\">\n            <h4>Automatic Actions Taken:</h4>\n            <ul>\n                {% for action in $json.promotionStrategy.promotionActions %}\n                    <li><strong>{{ action.action.replace('_', ' ').toUpperCase() }}:</strong> {{ action.description }}</li>\n                {% endfor %}\n            </ul>\n        </div>\n    {% endif %}\n    \n    <hr style=\"margin: 30px 0;\">\n    <p style=\"font-size: 12px; color: #6c757d; text-align: center;\">This report was generated automatically by the A/B Testing Engine at {{ $json.analyzedAt }}.</p>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-winner-notification",
+      "name": "Send Winner Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2000,
+        600
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "AB Test Results",
+        "columnToMatchOn": "result_id",
+        "valueToMatchOn": "={{ $json.testId }}_{{ new Date($json.analyzedAt).toISOString().split('T')[0] }}",
+        "fieldsToUpdate": {
+          "result_id": "={{ $json.testId }}_{{ new Date($json.analyzedAt).toISOString().split('T')[0] }}",
+          "test_id": "={{ $json.testId }}",
+          "test_name": "={{ $json.testName }}",
+          "platform": "={{ $json.platform }}",
+          "analyzed_at": "={{ $json.analyzedAt }}",
+          "winner_variant": "={{ $json.winner ? $json.winner.variantName : 'none' }}",
+          "statistical_significance": "={{ $json.significance || 0 }}",
+          "ready_for_promotion": "={{ $json.readyForPromotion }}",
+          "num_variants": "={{ $json.variants.length }}",
+          "total_impressions": "={{ $json.variants.reduce((sum, v) => sum + v.performance.impressions, 0) }}",
+          "total_clicks": "={{ $json.variants.reduce((sum, v) => sum + v.performance.clicks, 0) }}",
+          "total_conversions": "={{ $json.variants.reduce((sum, v) => sum + v.performance.conversions, 0) }}",
+          "total_cost": "={{ $json.variants.reduce((sum, v) => sum + v.performance.cost, 0) }}",
+          "recommendations": "={{ JSON.stringify($json.recommendations) }}",
+          "promotion_executed": "={{ $json.promotionStrategy ? 'yes' : 'no' }}"
+        },
+        "options": {}
+      },
+      "id": "log-test-results",
+      "name": "Log A/B Test Results",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1780,
+        800
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "end-ab-test",
+        "options": {}
+      },
+      "id": "end-test-webhook",
+      "name": "End A/B Test Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        1100
+      ],
+      "webhookId": "end-ab-test"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process test termination request\nconst endRequest = items[0].json;\n\nif (!endRequest.testId) {\n  throw new Error('Test ID is required to end a test');\n}\n\n// Generate final test report\nconst finalReport = {\n  testId: endRequest.testId,\n  endReason: endRequest.reason || 'manual_termination',\n  endedAt: new Date().toISOString(),\n  endedBy: endRequest.endedBy || 'system',\n  generateFinalReport: true,\n  archiveVariants: endRequest.archiveVariants !== false,\n  preserveWinner: endRequest.preserveWinner !== false,\n  notes: endRequest.notes || ''\n};\n\nreturn [{ json: finalReport }];"
+      },
+      "id": "process-test-termination",
+      "name": "Process Test Termination",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "AB Test Tracker",
+        "columnToMatchOn": "test_id",
+        "valueToMatchOn": "={{ $json.testId }}",
+        "fieldsToUpdate": {
+          "status": "completed",
+          "end_date": "={{ $json.endedAt }}",
+          "end_reason": "={{ $json.endReason }}",
+          "ended_by": "={{ $json.endedBy }}",
+          "notes": "={{ $json.notes }}"
+        },
+        "options": {}
+      },
+      "id": "update-test-status",
+      "name": "Update Test Status to Completed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        680,
+        1100
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "A/B Test Launch Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process A/B Test Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process A/B Test Configuration": {
+      "main": [
+        [
+          {
+            "node": "Is Google Platform?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is Facebook Platform?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Google Platform?": {
+      "main": [
+        [
+          {
+            "node": "Create Google Ads Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Google Ads Variants": {
+      "main": [
+        [
+          {
+            "node": "Merge Platform Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Facebook Platform?": {
+      "main": [
+        [
+          {
+            "node": "Create Facebook/Instagram Variants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Facebook/Instagram Variants": {
+      "main": [
+        [
+          {
+            "node": "Merge Platform Variants",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Platform Variants": {
+      "main": [
+        [
+          {
+            "node": "Log A/B Test Creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A/B Test Performance Monitoring": {
+      "main": [
+        [
+          {
+            "node": "Get Active A/B Tests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active A/B Tests": {
+      "main": [
+        [
+          {
+            "node": "Filter Tests for Monitoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Tests for Monitoring": {
+      "main": [
+        [
+          {
+            "node": "Monitor Google Tests?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monitor Google Tests?": {
+      "main": [
+        [
+          {
+            "node": "Collect Google Performance Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Google Performance Data": {
+      "main": [
+        [
+          {
+            "node": "Analyze A/B Test Performance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze A/B Test Performance": {
+      "main": [
+        [
+          {
+            "node": "Ready for Winner Promotion?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log A/B Test Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready for Winner Promotion?": {
+      "main": [
+        [
+          {
+            "node": "Implement Winner Promotion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Implement Winner Promotion": {
+      "main": [
+        [
+          {
+            "node": "Send Winner Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "End A/B Test Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Test Termination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Test Termination": {
+      "main": [
+        [
+          {
+            "node": "Update Test Status to Completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "ab-testing-automation",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "paid-advertising",
+      "name": "Paid Advertising"
+    }
+  ]
+}

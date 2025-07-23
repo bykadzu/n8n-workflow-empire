@@ -1,0 +1,695 @@
+{
+  "name": "Budget Tracking & Alerting System",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "hourly-budget-check",
+      "name": "Hourly Budget Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Campaign Tracker",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-active-campaigns",
+      "name": "Get Active Campaigns",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter active campaigns and prepare for budget monitoring\nconst campaigns = items.map(item => item.json);\nconst activeCampaigns = campaigns.filter(campaign => \n  campaign.status === 'campaign_created' || campaign.status === 'active'\n);\n\n// Calculate current date and time for budget pacing\nconst now = new Date();\nconst currentHour = now.getHours();\nconst currentDate = now.toISOString().split('T')[0];\nconst startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);\nconst daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();\nconst dayOfMonth = now.getDate();\n\n// Process campaigns for budget tracking\nconst campaignsForTracking = activeCampaigns.map(campaign => {\n  const dailyBudget = parseFloat(campaign.daily_budget) || 0;\n  const totalBudget = parseFloat(campaign.total_budget) || 0;\n  const monthlyBudget = dailyBudget * daysInMonth;\n  \n  // Calculate ideal pacing\n  const idealDailyPacing = dayOfMonth / daysInMonth; // Percentage of month passed\n  const idealMonthlySpend = monthlyBudget * idealDailyPacing;\n  const idealHourlySpend = dailyBudget / 24;\n  const idealHourlyPacing = currentHour / 24; // Percentage of day passed\n  const idealDailySpend = dailyBudget * idealHourlyPacing;\n  \n  return {\n    ...campaign,\n    budgetTracking: {\n      dailyBudget: dailyBudget,\n      totalBudget: totalBudget,\n      monthlyBudget: monthlyBudget,\n      idealDailySpend: idealDailySpend,\n      idealMonthlySpend: idealMonthlySpend,\n      idealHourlySpend: idealHourlySpend,\n      currentHour: currentHour,\n      dayOfMonth: dayOfMonth,\n      daysInMonth: daysInMonth,\n      checkDate: currentDate\n    }\n  };\n});\n\n// Group by platform for API calls\nconst platformGroups = {\n  google: campaignsForTracking.filter(c => c.platform === 'google'),\n  facebook: campaignsForTracking.filter(c => c.platform === 'facebook')\n};\n\nreturn Object.entries(platformGroups)\n  .filter(([platform, campaigns]) => campaigns.length > 0)\n  .map(([platform, campaigns]) => ({\n    json: {\n      platform: platform,\n      campaigns: campaigns,\n      campaignIds: campaigns.map(c => c.platform_campaign_id),\n      totalDailyBudget: campaigns.reduce((sum, c) => sum + c.budgetTracking.dailyBudget, 0),\n      checkTimestamp: now.toISOString()\n    }\n  }));"
+      },
+      "id": "prepare-budget-tracking",
+      "name": "Prepare Budget Tracking Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "google",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-google-platform",
+      "name": "Check Google Platform",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "POST",
+        "url": "https://googleads.googleapis.com/v14/customers/{{ $credentials.googleAds.customerId }}/googleAds:searchStream",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "SELECT campaign.id, campaign.name, metrics.cost_micros, campaign_budget.amount_micros, campaign_budget.delivery_method FROM campaign WHERE campaign.id IN ({{ $json.campaignIds.join(',') }}) AND segments.date = TODAY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-google-spend",
+      "name": "Get Google Ad Spend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1120,
+        200
+      ],
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "google-oauth2",
+          "name": "Google OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.platform }}",
+              "rightValue": "facebook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-facebook-platform",
+      "name": "Check Facebook Platform",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "requestMethod": "GET",
+        "url": "https://graph.facebook.com/v18.0/act_{{ $credentials.facebookMarketing.adAccountId }}/insights",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "level",
+              "value": "campaign"
+            },
+            {
+              "name": "fields",
+              "value": "campaign_id,campaign_name,spend,account_id,date_start,date_stop"
+            },
+            {
+              "name": "filtering",
+              "value": "={{ JSON.stringify([{field: 'campaign.id', operator: 'IN', value: $json.campaignIds}]) }}"
+            },
+            {
+              "name": "time_range",
+              "value": "={{ JSON.stringify({since: new Date().toISOString().split('T')[0], until: new Date().toISOString().split('T')[0]}) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-facebook-spend",
+      "name": "Get Facebook Ad Spend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze Google Ads budget performance\nconst spendData = items[0].json;\nconst platformData = $('Prepare Budget Tracking Data').first().json;\nconst campaigns = platformData.campaigns;\n\nconst budgetAnalysis = {\n  platform: 'google',\n  checkTimestamp: platformData.checkTimestamp,\n  totalDailyBudget: platformData.totalDailyBudget,\n  campaignAnalysis: [],\n  alerts: [],\n  totalActualSpend: 0,\n  totalBudgetUtilization: 0,\n  overallStatus: 'normal'\n};\n\nif (spendData.results) {\n  spendData.results.forEach(result => {\n    const campaignData = result.campaign;\n    const metrics = result.metrics;\n    const budgetData = result.campaignBudget;\n    \n    const actualSpend = (metrics.costMicros || 0) / 1000000;\n    const dailyBudgetMicros = budgetData.amountMicros || 0;\n    const dailyBudget = dailyBudgetMicros / 1000000;\n    \n    const campaign = campaigns.find(c => c.platform_campaign_id === campaignData.id);\n    const budgetTracking = campaign ? campaign.budgetTracking : null;\n    \n    const analysis = {\n      campaignId: campaignData.id,\n      campaignName: campaignData.name,\n      dailyBudget: dailyBudget,\n      actualSpend: actualSpend,\n      idealSpend: budgetTracking ? budgetTracking.idealDailySpend : dailyBudget * 0.5, // Assume 50% of day passed\n      budgetUtilization: dailyBudget > 0 ? (actualSpend / dailyBudget * 100) : 0,\n      pacing: 'normal'\n    };\n    \n    // Determine pacing status\n    if (analysis.budgetUtilization > 90) {\n      analysis.pacing = 'overspending';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignData.id,\n        campaignName: campaignData.name,\n        type: 'overspending',\n        severity: 'high',\n        message: `Campaign has spent ${analysis.budgetUtilization.toFixed(1)}% of daily budget`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'Consider reducing bids or pausing campaign temporarily'\n      });\n    } else if (analysis.budgetUtilization < 20 && budgetTracking && budgetTracking.currentHour > 16) {\n      analysis.pacing = 'underspending';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignData.id,\n        campaignName: campaignData.name,\n        type: 'underspending',\n        severity: 'medium',\n        message: `Campaign has only spent ${analysis.budgetUtilization.toFixed(1)}% of daily budget`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'Consider increasing bids or expanding targeting'\n      });\n    } else if (analysis.budgetUtilization > 150) {\n      analysis.pacing = 'critical_overspend';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignData.id,\n        campaignName: campaignData.name,\n        type: 'critical_overspend',\n        severity: 'critical',\n        message: `Campaign has exceeded daily budget by ${(analysis.budgetUtilization - 100).toFixed(1)}%`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'IMMEDIATE ACTION: Pause campaign or reduce budget'\n      });\n    }\n    \n    budgetAnalysis.campaignAnalysis.push(analysis);\n    budgetAnalysis.totalActualSpend += actualSpend;\n  });\n}\n\n// Calculate overall metrics\nbudgetAnalysis.totalBudgetUtilization = budgetAnalysis.totalDailyBudget > 0 ? \n  (budgetAnalysis.totalActualSpend / budgetAnalysis.totalDailyBudget * 100) : 0;\n\nif (budgetAnalysis.alerts.some(alert => alert.severity === 'critical')) {\n  budgetAnalysis.overallStatus = 'critical';\n} else if (budgetAnalysis.alerts.some(alert => alert.severity === 'high')) {\n  budgetAnalysis.overallStatus = 'warning';\n} else if (budgetAnalysis.alerts.length > 0) {\n  budgetAnalysis.overallStatus = 'attention';\n}\n\nreturn [{ json: budgetAnalysis }];"
+      },
+      "id": "analyze-google-budget",
+      "name": "Analyze Google Budget Performance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Analyze Facebook Ads budget performance\nconst spendData = items[0].json;\nconst platformData = $('Prepare Budget Tracking Data').first().json;\nconst campaigns = platformData.campaigns;\n\nconst budgetAnalysis = {\n  platform: 'facebook',\n  checkTimestamp: platformData.checkTimestamp,\n  totalDailyBudget: platformData.totalDailyBudget,\n  campaignAnalysis: [],\n  alerts: [],\n  totalActualSpend: 0,\n  totalBudgetUtilization: 0,\n  overallStatus: 'normal'\n};\n\nif (spendData.data) {\n  spendData.data.forEach(insight => {\n    const actualSpend = parseFloat(insight.spend) || 0;\n    const campaignId = insight.campaign_id;\n    \n    const campaign = campaigns.find(c => c.platform_campaign_id === campaignId);\n    const dailyBudget = campaign ? campaign.budgetTracking.dailyBudget : 0;\n    const budgetTracking = campaign ? campaign.budgetTracking : null;\n    \n    const analysis = {\n      campaignId: campaignId,\n      campaignName: insight.campaign_name,\n      dailyBudget: dailyBudget,\n      actualSpend: actualSpend,\n      idealSpend: budgetTracking ? budgetTracking.idealDailySpend : dailyBudget * 0.5,\n      budgetUtilization: dailyBudget > 0 ? (actualSpend / dailyBudget * 100) : 0,\n      pacing: 'normal'\n    };\n    \n    // Determine pacing status\n    if (analysis.budgetUtilization > 90) {\n      analysis.pacing = 'overspending';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignId,\n        campaignName: insight.campaign_name,\n        type: 'overspending',\n        severity: 'high',\n        message: `Campaign has spent ${analysis.budgetUtilization.toFixed(1)}% of daily budget`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'Consider reducing bids or pausing campaign temporarily'\n      });\n    } else if (analysis.budgetUtilization < 20 && budgetTracking && budgetTracking.currentHour > 16) {\n      analysis.pacing = 'underspending';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignId,\n        campaignName: insight.campaign_name,\n        type: 'underspending',\n        severity: 'medium',\n        message: `Campaign has only spent ${analysis.budgetUtilization.toFixed(1)}% of daily budget`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'Consider increasing bids or expanding targeting'\n      });\n    } else if (analysis.budgetUtilization > 150) {\n      analysis.pacing = 'critical_overspend';\n      budgetAnalysis.alerts.push({\n        campaignId: campaignId,\n        campaignName: insight.campaign_name,\n        type: 'critical_overspend',\n        severity: 'critical',\n        message: `Campaign has exceeded daily budget by ${(analysis.budgetUtilization - 100).toFixed(1)}%`,\n        actualSpend: actualSpend,\n        dailyBudget: dailyBudget,\n        recommendation: 'IMMEDIATE ACTION: Pause campaign or reduce budget'\n      });\n    }\n    \n    budgetAnalysis.campaignAnalysis.push(analysis);\n    budgetAnalysis.totalActualSpend += actualSpend;\n  });\n}\n\n// Calculate overall metrics\nbudgetAnalysis.totalBudgetUtilization = budgetAnalysis.totalDailyBudget > 0 ? \n  (budgetAnalysis.totalActualSpend / budgetAnalysis.totalDailyBudget * 100) : 0;\n\nif (budgetAnalysis.alerts.some(alert => alert.severity === 'critical')) {\n  budgetAnalysis.overallStatus = 'critical';\n} else if (budgetAnalysis.alerts.some(alert => alert.severity === 'high')) {\n  budgetAnalysis.overallStatus = 'warning';\n} else if (budgetAnalysis.alerts.length > 0) {\n  budgetAnalysis.overallStatus = 'attention';\n}\n\nreturn [{ json: budgetAnalysis }];"
+      },
+      "id": "analyze-facebook-budget",
+      "name": "Analyze Facebook Budget Performance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "mergeByPosition"
+      },
+      "id": "merge-budget-analysis",
+      "name": "Merge Budget Analysis",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.alerts && $json.alerts.length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-budget-alerts",
+      "name": "Budget Alerts Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "budget-alerts@yourbusiness.com",
+        "subject": "🚨 Budget Alert: {{ $json.overallStatus.toUpperCase() }} - {{ $json.platform.toUpperCase() }} Campaigns",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n    <style>\n        body { font-family: Arial, sans-serif; color: #333; }\n        .header { background-color: #{{ $json.overallStatus === 'critical' ? 'dc3545' : $json.overallStatus === 'warning' ? 'ffc107' : '17a2b8' }}; color: white; padding: 20px; text-align: center; }\n        .summary { background-color: #f8f9fa; padding: 15px; margin: 20px 0; border-left: 4px solid #{{ $json.overallStatus === 'critical' ? 'dc3545' : $json.overallStatus === 'warning' ? 'ffc107' : '17a2b8' }}; }\n        .alert { background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 10px; margin: 10px 0; border-radius: 4px; }\n        .critical { background-color: #f8d7da; border-color: #f5c6cb; }\n        .high { background-color: #fff3cd; border-color: #ffeaa7; }\n        .medium { background-color: #d1ecf1; border-color: #bee5eb; }\n        .recommendation { font-style: italic; color: #6c757d; margin-top: 5px; }\n    </style>\n</head>\n<body>\n    <div class=\"header\">\n        <h1>Budget Monitoring Alert</h1>\n        <h2>{{ $json.platform.toUpperCase() }} Campaigns</h2>\n    </div>\n    \n    <div class=\"summary\">\n        <h3>Summary</h3>\n        <p><strong>Total Daily Budget:</strong> ${{ $json.totalDailyBudget.toFixed(2) }}</p>\n        <p><strong>Total Actual Spend:</strong> ${{ $json.totalActualSpend.toFixed(2) }}</p>\n        <p><strong>Budget Utilization:</strong> {{ $json.totalBudgetUtilization.toFixed(1) }}%</p>\n        <p><strong>Number of Alerts:</strong> {{ $json.alerts.length }}</p>\n        <p><strong>Check Time:</strong> {{ $json.checkTimestamp }}</p>\n    </div>\n    \n    <h3>Campaign Alerts</h3>\n    {% for alert in $json.alerts %}\n        <div class=\"alert {{ alert.severity }}\">\n            <h4>{{ alert.campaignName }} (ID: {{ alert.campaignId }})</h4>\n            <p><strong>{{ alert.type.toUpperCase() }}:</strong> {{ alert.message }}</p>\n            <p>Actual Spend: ${{ alert.actualSpend.toFixed(2) }} | Daily Budget: ${{ alert.dailyBudget.toFixed(2) }}</p>\n            <div class=\"recommendation\">💡 {{ alert.recommendation }}</div>\n        </div>\n    {% endfor %}\n    \n    <hr>\n    <p style=\"font-size: 12px; color: #6c757d;\">This alert was generated automatically by the Budget Tracking System at {{ $json.checkTimestamp }}.</p>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-budget-alert-email",
+      "name": "Send Budget Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2000,
+        200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "nodeCredentialType": "httpBasicAuth",
+        "requestMethod": "POST",
+        "url": "={{ $('Get Active Campaigns').item.json.slackWebhookUrl || 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "🚨 Budget Alert: {{ $json.overallStatus.toUpperCase() }} on {{ $json.platform.toUpperCase() }}"
+            },
+            {
+              "name": "attachments",
+              "value": "{{ JSON.stringify([{\n  color: $json.overallStatus === 'critical' ? 'danger' : $json.overallStatus === 'warning' ? 'warning' : 'good',\n  fields: [\n    {\n      title: 'Platform',\n      value: $json.platform.toUpperCase(),\n      short: true\n    },\n    {\n      title: 'Total Budget Utilization',\n      value: $json.totalBudgetUtilization.toFixed(1) + '%',\n      short: true\n    },\n    {\n      title: 'Total Spend',\n      value: '$' + $json.totalActualSpend.toFixed(2),\n      short: true\n    },\n    {\n      title: 'Alerts',\n      value: $json.alerts.length + ' campaigns need attention',\n      short: true\n    }\n  ],\n  footer: 'Budget Tracking System',\n  ts: Math.floor(new Date($json.checkTimestamp).getTime() / 1000)\n}]) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-slack-notification",
+      "name": "Send Slack Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2000,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Budget Tracking Log",
+        "columnToMatchOn": "tracking_id",
+        "valueToMatchOn": "={{ $json.platform }}_{{ new Date($json.checkTimestamp).toISOString().split('T')[0] }}_{{ new Date($json.checkTimestamp).getHours() }}",
+        "fieldsToUpdate": {
+          "tracking_id": "={{ $json.platform }}_{{ new Date($json.checkTimestamp).toISOString().split('T')[0] }}_{{ new Date($json.checkTimestamp).getHours() }}",
+          "platform": "={{ $json.platform }}",
+          "check_timestamp": "={{ $json.checkTimestamp }}",
+          "total_daily_budget": "={{ $json.totalDailyBudget }}",
+          "total_actual_spend": "={{ $json.totalActualSpend }}",
+          "budget_utilization": "={{ $json.totalBudgetUtilization }}",
+          "campaigns_monitored": "={{ $json.campaignAnalysis.length }}",
+          "alerts_generated": "={{ $json.alerts.length }}",
+          "overall_status": "={{ $json.overallStatus }}",
+          "critical_alerts": "={{ $json.alerts.filter(a => a.severity === 'critical').length }}",
+          "high_alerts": "={{ $json.alerts.filter(a => a.severity === 'high').length }}",
+          "medium_alerts": "={{ $json.alerts.filter(a => a.severity === 'medium').length }}"
+        },
+        "options": {}
+      },
+      "id": "log-budget-tracking",
+      "name": "Log Budget Tracking Results",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2000,
+        600
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "budget-manual-check",
+        "options": {}
+      },
+      "id": "manual-budget-check",
+      "name": "Manual Budget Check Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        800
+      ],
+      "webhookId": "manual-budget-check"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process manual budget check request\nconst requestData = items[0].json;\n\n// Allow specific campaign or platform filtering\nconst filters = {\n  platform: requestData.platform || null, // 'google', 'facebook', or null for all\n  campaignIds: requestData.campaignIds || [], // Specific campaign IDs\n  urgencyThreshold: requestData.urgencyThreshold || 'medium' // 'low', 'medium', 'high', 'critical'\n};\n\nreturn [{\n  json: {\n    manualCheck: true,\n    filters: filters,\n    requestedAt: new Date().toISOString(),\n    requestedBy: requestData.requestedBy || 'system'\n  }\n}];"
+      },
+      "id": "process-manual-request",
+      "name": "Process Manual Check Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1
+            }
+          ]
+        },
+        "timezone": "America/New_York"
+      },
+      "id": "daily-budget-summary",
+      "name": "Daily Budget Summary",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Budget Tracking Log",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-daily-budget-data",
+      "name": "Get Daily Budget Data",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        1000
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate daily budget summary report\nconst budgetLogs = items.map(item => item.json);\nconst yesterday = new Date();\nyesterday.setDate(yesterday.getDate() - 1);\nconst yesterdayStr = yesterday.toISOString().split('T')[0];\n\n// Filter logs for yesterday\nconst yesterdayLogs = budgetLogs.filter(log => \n  log.check_timestamp && log.check_timestamp.startsWith(yesterdayStr)\n);\n\n// Group by platform\nconst platformSummary = {};\nyesterdayLogs.forEach(log => {\n  if (!platformSummary[log.platform]) {\n    platformSummary[log.platform] = {\n      platform: log.platform,\n      totalBudget: 0,\n      totalSpend: 0,\n      totalAlerts: 0,\n      criticalAlerts: 0,\n      highAlerts: 0,\n      averageUtilization: 0,\n      checks: 0\n    };\n  }\n  \n  const summary = platformSummary[log.platform];\n  summary.totalBudget += parseFloat(log.total_daily_budget) || 0;\n  summary.totalSpend += parseFloat(log.total_actual_spend) || 0;\n  summary.totalAlerts += parseInt(log.alerts_generated) || 0;\n  summary.criticalAlerts += parseInt(log.critical_alerts) || 0;\n  summary.highAlerts += parseInt(log.high_alerts) || 0;\n  summary.averageUtilization += parseFloat(log.budget_utilization) || 0;\n  summary.checks++;\n});\n\n// Calculate averages\nObject.values(platformSummary).forEach(summary => {\n  if (summary.checks > 0) {\n    summary.averageUtilization = summary.averageUtilization / summary.checks;\n    summary.totalBudget = summary.totalBudget / summary.checks; // Average daily budget\n  }\n});\n\n// Overall summary\nconst overallSummary = {\n  date: yesterdayStr,\n  platforms: Object.values(platformSummary),\n  totalSpend: Object.values(platformSummary).reduce((sum, p) => sum + p.totalSpend, 0),\n  totalBudget: Object.values(platformSummary).reduce((sum, p) => sum + p.totalBudget, 0),\n  totalAlerts: Object.values(platformSummary).reduce((sum, p) => sum + p.totalAlerts, 0),\n  overallUtilization: 0,\n  performanceGrade: 'A'\n};\n\nif (overallSummary.totalBudget > 0) {\n  overallSummary.overallUtilization = (overallSummary.totalSpend / overallSummary.totalBudget) * 100;\n}\n\n// Assign performance grade\nif (overallSummary.totalAlerts === 0 && overallSummary.overallUtilization >= 80 && overallSummary.overallUtilization <= 100) {\n  overallSummary.performanceGrade = 'A';\n} else if (overallSummary.totalAlerts <= 2 && overallSummary.overallUtilization >= 60) {\n  overallSummary.performanceGrade = 'B';\n} else if (overallSummary.totalAlerts <= 5) {\n  overallSummary.performanceGrade = 'C';\n} else {\n  overallSummary.performanceGrade = 'D';\n}\n\nreturn [{ json: overallSummary }];"
+      },
+      "id": "generate-daily-summary",
+      "name": "Generate Daily Budget Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "management@yourbusiness.com",
+        "subject": "📊 Daily Budget Performance Report - {{ $json.date }} (Grade: {{ $json.performanceGrade }})",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html>\n<head>\n    <style>\n        body { font-family: Arial, sans-serif; color: #333; line-height: 1.6; }\n        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; text-align: center; border-radius: 8px; }\n        .summary-card { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; padding: 20px; margin: 20px 0; }\n        .metric { display: inline-block; margin: 10px 20px; text-align: center; }\n        .metric-value { font-size: 2em; font-weight: bold; color: #{{ $json.performanceGrade === 'A' ? '28a745' : $json.performanceGrade === 'B' ? '17a2b8' : $json.performanceGrade === 'C' ? 'ffc107' : 'dc3545' }}; }\n        .platform-summary { border: 1px solid #dee2e6; border-radius: 8px; margin: 15px 0; overflow: hidden; }\n        .platform-header { background-color: #e9ecef; padding: 15px; font-weight: bold; }\n        .platform-content { padding: 15px; }\n        .grade-{{ $json.performanceGrade.toLowerCase() }} { color: #{{ $json.performanceGrade === 'A' ? '28a745' : $json.performanceGrade === 'B' ? '17a2b8' : $json.performanceGrade === 'C' ? 'ffc107' : 'dc3545' }}; }\n    </style>\n</head>\n<body>\n    <div class=\"header\">\n        <h1>Daily Budget Performance Report</h1>\n        <h2>{{ $json.date }}</h2>\n        <div class=\"grade-{{ $json.performanceGrade.toLowerCase() }}\" style=\"font-size: 3em; margin-top: 10px;\">Grade: {{ $json.performanceGrade }}</div>\n    </div>\n    \n    <div class=\"summary-card\">\n        <h3>Overall Performance</h3>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${{ $json.totalSpend.toFixed(2) }}</div>\n            <div>Total Spend</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${{ $json.totalBudget.toFixed(2) }}</div>\n            <div>Total Budget</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">{{ $json.overallUtilization.toFixed(1) }}%</div>\n            <div>Budget Utilization</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">{{ $json.totalAlerts }}</div>\n            <div>Total Alerts</div>\n        </div>\n    </div>\n    \n    <h3>Platform Breakdown</h3>\n    {% for platform in $json.platforms %}\n        <div class=\"platform-summary\">\n            <div class=\"platform-header\">{{ platform.platform.toUpperCase() }}</div>\n            <div class=\"platform-content\">\n                <p><strong>Budget:</strong> ${{ platform.totalBudget.toFixed(2) }} | <strong>Spend:</strong> ${{ platform.totalSpend.toFixed(2) }} ({{ platform.averageUtilization.toFixed(1) }}%)</p>\n                <p><strong>Alerts:</strong> {{ platform.totalAlerts }} total ({{ platform.criticalAlerts }} critical, {{ platform.highAlerts }} high priority)</p>\n                <p><strong>Performance:</strong> \n                    {% if platform.averageUtilization >= 80 and platform.averageUtilization <= 100 and platform.criticalAlerts === 0 %}\n                        ✅ Excellent pacing\n                    {% elseif platform.averageUtilization >= 60 and platform.criticalAlerts === 0 %}\n                        ⚡ Good performance\n                    {% elseif platform.criticalAlerts > 0 %}\n                        🚨 Needs attention\n                    {% else %}\n                        ⚠️ Suboptimal pacing\n                    {% endif %}\n                </p>\n            </div>\n        </div>\n    {% endfor %}\n    \n    <div style=\"margin-top: 30px; padding: 15px; background-color: #e7f3ff; border-radius: 8px;\">\n        <h4>💡 Insights & Recommendations</h4>\n        {% if $json.performanceGrade === 'A' %}\n            <p>Excellent budget management! All campaigns are performing within optimal ranges.</p>\n        {% elseif $json.performanceGrade === 'B' %}\n            <p>Good performance with minor optimization opportunities. Monitor underspending campaigns.</p>\n        {% elseif $json.performanceGrade === 'C' %}\n            <p>Moderate issues detected. Review campaign settings and consider bid adjustments.</p>\n        {% else %}\n            <p>⚠️ Significant budget management issues require immediate attention. Consider pausing overspending campaigns.</p>\n        {% endif %}\n    </div>\n    \n    <hr style=\"margin: 30px 0;\">\n    <p style=\"font-size: 12px; color: #6c757d; text-align: center;\">This report was generated automatically by the Budget Tracking System. For detailed analysis, check the Budget Tracking Log.</p>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-daily-summary-email",
+      "name": "Send Daily Summary Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        1000
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Hourly Budget Check": {
+      "main": [
+        [
+          {
+            "node": "Get Active Campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active Campaigns": {
+      "main": [
+        [
+          {
+            "node": "Prepare Budget Tracking Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Budget Tracking Data": {
+      "main": [
+        [
+          {
+            "node": "Check Google Platform",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check Facebook Platform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Google Platform": {
+      "main": [
+        [
+          {
+            "node": "Get Google Ad Spend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Ad Spend": {
+      "main": [
+        [
+          {
+            "node": "Analyze Google Budget Performance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Facebook Platform": {
+      "main": [
+        [
+          {
+            "node": "Get Facebook Ad Spend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Facebook Ad Spend": {
+      "main": [
+        [
+          {
+            "node": "Analyze Facebook Budget Performance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Google Budget Performance": {
+      "main": [
+        [
+          {
+            "node": "Merge Budget Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Facebook Budget Performance": {
+      "main": [
+        [
+          {
+            "node": "Merge Budget Analysis",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Budget Analysis": {
+      "main": [
+        [
+          {
+            "node": "Budget Alerts Needed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Budget Tracking Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget Alerts Needed?": {
+      "main": [
+        [
+          {
+            "node": "Send Budget Alert Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Budget Check Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Manual Check Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Manual Check Request": {
+      "main": [
+        [
+          {
+            "node": "Get Active Campaigns",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Budget Summary": {
+      "main": [
+        [
+          {
+            "node": "Get Daily Budget Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Daily Budget Data": {
+      "main": [
+        [
+          {
+            "node": "Generate Daily Budget Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Daily Budget Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Summary Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "budget-tracking-system",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "paid-advertising",
+      "name": "Paid Advertising"
+    }
+  ]
+}

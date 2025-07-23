@@ -1,0 +1,99 @@
+{
+  "campaignName": "Holiday Marketing Automation Campaign",
+  "budget": 5000,
+  "dailyBudget": 150,
+  "currency": "USD",
+  "platforms": ["google", "facebook"],
+  "objective": "conversions",
+  "locations": ["United States", "Canada"],
+  "ageMin": 25,
+  "ageMax": 65,
+  "genders": ["male", "female"],
+  "interests": [
+    "Marketing",
+    "Small Business",
+    "Digital Marketing",
+    "Business Software",
+    "Automation Tools",
+    "Productivity"
+  ],
+  "keywords": [
+    "marketing automation software",
+    "automated marketing tools",
+    "business marketing solutions",
+    "digital marketing platform",
+    "email marketing automation",
+    "social media automation",
+    "lead generation tools",
+    "customer relationship management",
+    "marketing workflow automation",
+    "small business marketing"
+  ],
+  "headlines": [
+    "Transform Your Marketing with Automation",
+    "Boost Sales with Smart Marketing Tools",
+    "Automate Your Way to Better ROI",
+    "Professional Marketing Made Simple",
+    "Scale Your Business with Automation"
+  ],
+  "descriptions": [
+    "Discover powerful marketing automation tools that save time and increase conversions by up to 40%.",
+    "Join thousands of businesses using our platform to streamline their marketing and boost revenue.",
+    "Get professional marketing results without the complexity. Start your free trial today.",
+    "From email campaigns to social media management, automate everything and watch your business grow."
+  ],
+  "images": [
+    "https://yourbusiness.com/images/marketing-automation-hero.jpg",
+    "https://yourbusiness.com/images/dashboard-screenshot.jpg",
+    "https://yourbusiness.com/images/success-story-graphic.jpg",
+    "https://yourbusiness.com/images/roi-improvement-chart.jpg"
+  ],
+  "videos": [
+    "https://yourbusiness.com/videos/product-demo.mp4",
+    "https://yourbusiness.com/videos/customer-testimonial.mp4"
+  ],
+  "callToActions": [
+    "Start Free Trial",
+    "Get Demo",
+    "Learn More",
+    "Contact Sales"
+  ],
+  "startDate": "2024-12-01T00:00:00Z",
+  "endDate": "2024-12-31T23:59:59Z",
+  "timeZone": "America/New_York",
+  "biddingStrategy": "target_cpa",
+  "targetCpa": 35,
+  "targetRoas": null,
+  "maxCpc": 5.00,
+  "autoOptimization": true,
+  "dayParting": {
+    "enabled": true,
+    "schedule": {
+      "monday": ["09:00-18:00"],
+      "tuesday": ["09:00-18:00"],
+      "wednesday": ["09:00-18:00"],
+      "thursday": ["09:00-18:00"],
+      "friday": ["09:00-18:00"],
+      "saturday": ["10:00-16:00"],
+      "sunday": ["12:00-17:00"]
+    }
+  },
+  "conversionGoals": [
+    "free_trial_signup",
+    "demo_request",
+    "contact_form_submission",
+    "purchase"
+  ],
+  "trackingPixels": {
+    "googleAnalytics": "UA-XXXXXXXX-X",
+    "facebookPixel": "1234567890123456"
+  },
+  "customFields": {
+    "industry": "SaaS",
+    "businessModel": "B2B",
+    "campaignType": "awareness_and_conversion",
+    "seasonality": "holiday",
+    "competitorTargeting": true,
+    "brandProtection": true
+  }
+}

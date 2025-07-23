@@ -1,0 +1,610 @@
+{
+  "name": "Review Generation Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-trigger",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Customer Interaction Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "customer-interaction"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process incoming customer interaction data\nconst customerData = items[0].json;\n\n// Validate required fields\nif (!customerData.email && !customerData.phone) {\n  throw new Error('Customer must have either email or phone number');\n}\n\nif (!customerData.customerName) {\n  throw new Error('Customer name is required');\n}\n\n// Process and enrich customer data\nconst processedCustomer = {\n  customerId: customerData.customerId || `cust_${Date.now()}`,\n  customerName: customerData.customerName,\n  email: customerData.email || null,\n  phone: customerData.phone || null,\n  serviceDate: customerData.serviceDate || new Date().toISOString(),\n  serviceType: customerData.serviceType || 'General Service',\n  serviceValue: customerData.serviceValue || 0,\n  customerSatisfaction: customerData.customerSatisfaction || null, // 1-10 scale\n  interactionType: customerData.interactionType || 'service_completion',\n  businessLocation: customerData.businessLocation || 'main',\n  notes: customerData.notes || '',\n  preferredContactMethod: customerData.preferredContactMethod || (customerData.email ? 'email' : 'sms'),\n  processedAt: new Date().toISOString()\n};\n\n// Determine if customer is eligible for review request\nprocessedCustomer.eligibleForReview = true;\n\n// Check satisfaction score if available\nif (processedCustomer.customerSatisfaction && processedCustomer.customerSatisfaction < 7) {\n  processedCustomer.eligibleForReview = false;\n  processedCustomer.ineligibilityReason = 'Low satisfaction score';\n}\n\n// Check service value threshold\nif (processedCustomer.serviceValue < 50) {\n  processedCustomer.reviewPriority = 'low';\n} else if (processedCustomer.serviceValue < 200) {\n  processedCustomer.reviewPriority = 'medium';\n} else {\n  processedCustomer.reviewPriority = 'high';\n}\n\nreturn [{ json: processedCustomer }];"
+      },
+      "id": "process-customer-data",
+      "name": "Process Customer Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.eligibleForReview }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-eligibility",
+      "name": "Check Review Eligibility",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Customer Database",
+        "columnToMatchOn": "customer_id",
+        "valueToMatchOn": "={{ $json.customerId }}",
+        "fieldsToUpdate": {
+          "customer_id": "={{ $json.customerId }}",
+          "customer_name": "={{ $json.customerName }}",
+          "email": "={{ $json.email }}",
+          "phone": "={{ $json.phone }}",
+          "last_service_date": "={{ $json.serviceDate }}",
+          "service_type": "={{ $json.serviceType }}",
+          "service_value": "={{ $json.serviceValue }}",
+          "satisfaction_score": "={{ $json.customerSatisfaction }}",
+          "review_eligible": "={{ $json.eligibleForReview }}",
+          "review_priority": "={{ $json.reviewPriority }}",
+          "preferred_contact": "={{ $json.preferredContactMethod }}",
+          "last_updated": "={{ $json.processedAt }}"
+        },
+        "options": {}
+      },
+      "id": "update-customer-database",
+      "name": "Update Customer Database",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        900,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "hours"
+      },
+      "id": "wait-2-hours",
+      "name": "Wait 2 Hours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate personalized review request content\nconst customer = items[0].json;\nconst businessName = 'Your Business Name'; // Could be pulled from settings\n\n// Generate review links\nconst reviewLinks = {\n  google: `https://g.page/r/YOUR_GOOGLE_PLACE_ID/review`,\n  facebook: `https://www.facebook.com/YOUR_PAGE/reviews`,\n  yelp: `https://www.yelp.com/biz/YOUR_BUSINESS_NAME?hrid=YOUR_REVIEW_ID`\n};\n\n// Create personalized messages\nconst messages = {\n  email: {\n    subject: `Thank you for choosing ${businessName}, ${customer.customerName}!`,\n    html: `\n      <div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n        <h2 style=\"color: #2c3e50;\">Hi ${customer.customerName},</h2>\n        \n        <p>Thank you for choosing ${businessName} for your recent ${customer.serviceType.toLowerCase()}! We hope you're thrilled with the results.</p>\n        \n        <p>Your satisfaction is incredibly important to us, and we'd be grateful if you could take just a moment to share your experience online. Your review helps other customers discover the quality service we strive to provide.</p>\n        \n        <div style=\"text-align: center; margin: 30px 0;\">\n          <a href=\"${reviewLinks.google}\" style=\"background-color: #4285f4; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; margin: 5px; display: inline-block;\">Review on Google</a>\n          <a href=\"${reviewLinks.facebook}\" style=\"background-color: #1877f2; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; margin: 5px; display: inline-block;\">Review on Facebook</a>\n        </div>\n        \n        <p>If you have any concerns or feedback, please don't hesitate to contact us directly. We're always here to help!</p>\n        \n        <p>Thank you again for your business and trust in ${businessName}.</p>\n        \n        <p style=\"color: #7f8c8d;\">Best regards,<br>The ${businessName} Team</p>\n        \n        <hr style=\"border: none; border-top: 1px solid #ecf0f1; margin: 30px 0;\">\n        <p style=\"font-size: 12px; color: #95a5a6;\">If you'd prefer not to receive these review requests, <a href=\"#unsubscribe\">click here to unsubscribe</a>.</p>\n      </div>\n    `,\n    text: `Hi ${customer.customerName},\\n\\nThank you for choosing ${businessName} for your recent ${customer.serviceType.toLowerCase()}! We hope you're thrilled with the results.\\n\\nYour satisfaction is incredibly important to us, and we'd be grateful if you could take just a moment to share your experience online.\\n\\nGoogle: ${reviewLinks.google}\\nFacebook: ${reviewLinks.facebook}\\n\\nThank you again for your business!\\n\\nBest regards,\\nThe ${businessName} Team`\n  },\n  sms: {\n    message: `Hi ${customer.customerName}! Thanks for choosing ${businessName}. We'd love a quick review of your recent ${customer.serviceType.toLowerCase()}: ${reviewLinks.google} - Thanks! Reply STOP to opt out.`\n  }\n};\n\n// Create follow-up schedule\nconst followUpSchedule = {\n  firstFollowUp: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(), // 3 days\n  secondFollowUp: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 1 week\n  finalFollowUp: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString() // 2 weeks\n};\n\nreturn [{\n  json: {\n    ...customer,\n    messages: messages,\n    reviewLinks: reviewLinks,\n    followUpSchedule: followUpSchedule,\n    campaignId: `review_${customer.customerId}_${Date.now()}`\n  }\n}];"
+      },
+      "id": "generate-review-content",
+      "name": "Generate Review Request Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.preferredContactMethod }}",
+              "rightValue": "email",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-contact-method",
+      "name": "Check Contact Method",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.messages.email.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.messages.email.html }}",
+        "options": {
+          "allowUnauthorizedCerts": false,
+          "ccList": "",
+          "bccList": "",
+          "replyTo": "noreply@yourbusiness.com"
+        }
+      },
+      "id": "send-email-review-request",
+      "name": "Send Email Review Request",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1780,
+        200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "nodeCredentialType": "httpBasicAuth",
+        "requestMethod": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $credentials.twilio.accountSid }}/Messages.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyContentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "+1234567890"
+            },
+            {
+              "name": "To",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.messages.sms.message }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-sms-review-request",
+      "name": "Send SMS Review Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1780,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Review Campaign Log",
+        "columnToMatchOn": "campaign_id",
+        "valueToMatchOn": "={{ $json.campaignId }}",
+        "fieldsToUpdate": {
+          "campaign_id": "={{ $json.campaignId }}",
+          "customer_id": "={{ $json.customerId }}",
+          "customer_name": "={{ $json.customerName }}",
+          "contact_method": "={{ $json.preferredContactMethod }}",
+          "sent_at": "={{ new Date().toISOString() }}",
+          "service_type": "={{ $json.serviceType }}",
+          "service_value": "={{ $json.serviceValue }}",
+          "priority": "={{ $json.reviewPriority }}",
+          "first_followup_date": "={{ $json.followUpSchedule.firstFollowUp }}",
+          "status": "initial_sent"
+        },
+        "options": {}
+      },
+      "id": "log-campaign",
+      "name": "Log Review Campaign",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2000,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1
+            }
+          ]
+        },
+        "timezone": "America/New_York"
+      },
+      "id": "daily-followup-trigger",
+      "name": "Daily Follow-up Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Review Campaign Log",
+        "range": "A:Z",
+        "options": {}
+      },
+      "id": "get-pending-followups",
+      "name": "Get Pending Follow-ups",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        600
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter campaigns that need follow-up\nconst campaigns = items.map(item => item.json);\nconst today = new Date();\nconst followupsNeeded = [];\n\ncampaigns.forEach(campaign => {\n  if (campaign.status === 'initial_sent' || campaign.status === 'first_followup_sent') {\n    const firstFollowupDate = new Date(campaign.first_followup_date);\n    const secondFollowupDate = new Date(campaign.second_followup_date || campaign.first_followup_date);\n    const finalFollowupDate = new Date(campaign.final_followup_date || campaign.first_followup_date);\n    \n    // Check if any follow-up is due\n    if (campaign.status === 'initial_sent' && today >= firstFollowupDate) {\n      followupsNeeded.push({\n        ...campaign,\n        followupType: 'first',\n        followupMessage: `Just following up on our request for a review. We'd really appreciate your feedback!`\n      });\n    } else if (campaign.status === 'first_followup_sent' && today >= secondFollowupDate) {\n      followupsNeeded.push({\n        ...campaign,\n        followupType: 'second',\n        followupMessage: `We noticed you haven't left a review yet. Your opinion matters to us and helps other customers!`\n      });\n    } else if (campaign.status === 'second_followup_sent' && today >= finalFollowupDate) {\n      followupsNeeded.push({\n        ...campaign,\n        followupType: 'final',\n        followupMessage: `Last chance! We'd love to hear about your experience with us. Thanks for considering!`\n      });\n    }\n  }\n});\n\nreturn followupsNeeded.map(campaign => ({ json: campaign }));"
+      },
+      "id": "filter-followups-needed",
+      "name": "Filter Follow-ups Needed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "Quick follow-up: We'd love your review!",
+        "emailType": "html",
+        "message": "Hi ={{ $json.customer_name }},<br><br>{{ $json.followupMessage }}<br><br><a href=\"{{ $json.google_review_link }}\">Leave a Google Review</a><br><br>Thanks!<br>Your Business Team",
+        "options": {}
+      },
+      "id": "send-followup-email",
+      "name": "Send Follow-up Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        600
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-oauth2",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Review Campaign Log",
+        "columnToMatchOn": "campaign_id",
+        "valueToMatchOn": "={{ $json.campaign_id }}",
+        "fieldsToUpdate": {
+          "status": "={{ $json.followupType }}_followup_sent",
+          "last_followup_sent": "={{ new Date().toISOString() }}",
+          "followup_count": "={{ ($json.followup_count || 0) + 1 }}"
+        },
+        "options": {}
+      },
+      "id": "update-followup-status",
+      "name": "Update Follow-up Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1120,
+        600
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-received",
+        "options": {}
+      },
+      "id": "review-received-webhook",
+      "name": "Review Received Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        900
+      ],
+      "webhookId": "review-received"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvdW7dGpSoB5BzT6W6W9KSMdJ7W1W9",
+        "sheetName": "Review Campaign Log",
+        "columnToMatchOn": "customer_id",
+        "valueToMatchOn": "={{ $json.customer_id }}",
+        "fieldsToUpdate": {
+          "status": "review_received",
+          "review_received_date": "={{ new Date().toISOString() }}",
+          "review_platform": "={{ $json.platform }}",
+          "review_rating": "={{ $json.rating }}",
+          "campaign_success": "true"
+        },
+        "options": {}
+      },
+      "id": "mark-campaign-complete",
+      "name": "Mark Campaign Complete",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        460,
+        900
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google-sheets-oauth2",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Customer Interaction Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Customer Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Customer Data": {
+      "main": [
+        [
+          {
+            "node": "Check Review Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Review Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Update Customer Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Customer Database": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 Hours": {
+      "main": [
+        [
+          {
+            "node": "Generate Review Request Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Review Request Content": {
+      "main": [
+        [
+          {
+            "node": "Check Contact Method",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Contact Method": {
+      "main": [
+        [
+          {
+            "node": "Send Email Review Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send SMS Review Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email Review Request": {
+      "main": [
+        [
+          {
+            "node": "Log Review Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send SMS Review Request": {
+      "main": [
+        [
+          {
+            "node": "Log Review Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Follow-up Check": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Filter Follow-ups Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Follow-ups Needed": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up Email": {
+      "main": [
+        [
+          {
+            "node": "Update Follow-up Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Received Webhook": {
+      "main": [
+        [
+          {
+            "node": "Mark Campaign Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local"
+  },
+  "id": "review-generation-automation",
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "local-marketing",
+      "name": "Local Marketing"
+    }
+  ]
+}

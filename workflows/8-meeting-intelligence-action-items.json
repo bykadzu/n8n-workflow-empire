@@ -1,0 +1,380 @@
+{
+  "name": "Meeting Intelligence & Action Item Tracking",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-recording",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-recording",
+      "name": "Webhook - Meeting Recording",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "meeting-recording-hook"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileUrl": "={{ $json.body.recording_url }}",
+        "options": {}
+      },
+      "id": "http-download",
+      "name": "HTTP - Download Recording",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "transcribe",
+        "model": "whisper-1",
+        "audioInput": "={{ $binary }}",
+        "options": {
+          "language": "en",
+          "temperature": 0
+        }
+      },
+      "id": "openai-transcribe",
+      "name": "OpenAI Whisper - Transcribe Audio",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [650, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a meeting analysis AI. Analyze the transcript and extract:\n\n1. **Summary** (2-3 sentences)\n2. **Key Discussion Points** (bulleted list)\n3. **Decisions Made** (list with context)\n4. **Action Items** (each with: task, assignee, deadline, priority)\n5. **Follow-up Items** (things mentioned but not assigned)\n6. **Next Meeting** (if discussed)\n\nFor action items, be specific about WHO needs to do WHAT by WHEN.\n\nReturn as structured JSON: {summary, discussion_points: [], decisions: [], action_items: [{task, assignee, deadline, priority, context}], follow_ups: [], next_meeting: ''}"
+            },
+            {
+              "role": "user",
+              "content": "=Analyze this meeting:\n\n**Meeting:** {{ $('Webhook - Meeting Recording').item.json.body.meeting_title }}\n**Date:** {{ $('Webhook - Meeting Recording').item.json.body.meeting_date }}\n**Attendees:** {{ $('Webhook - Meeting Recording').item.json.body.attendees }}\n\n**Transcript:**\n{{ $('OpenAI Whisper - Transcribe Audio').item.json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "openai-analyze",
+      "name": "OpenAI - Analyze Meeting & Extract Actions",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meetingData = $('Webhook - Meeting Recording').item.json.body;\nconst transcript = $('OpenAI Whisper - Transcribe Audio').item.json.text;\nconst analysis = JSON.parse($('OpenAI - Analyze Meeting & Extract Actions').item.json.message.content);\n\nreturn {\n  json: {\n    meeting: {\n      title: meetingData.meeting_title,\n      date: meetingData.meeting_date,\n      attendees: meetingData.attendees.split(',').map(a => a.trim()),\n      duration: meetingData.duration_minutes\n    },\n    transcript: transcript,\n    analysis: analysis,\n    action_items: analysis.action_items || []\n  }\n};"
+      },
+      "id": "code-structure-data",
+      "name": "Code - Structure Meeting Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "operation": "arrayToBatch",
+        "fieldName": "action_items",
+        "options": {}
+      },
+      "id": "split-action-items",
+      "name": "Split Action Items",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3.2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "task",
+        "projectId": "team-tasks-project",
+        "taskName": "={{ $json.task }}",
+        "additionalFields": {
+          "assignee": "={{ $json.assignee }}",
+          "dueDate": "={{ $json.deadline }}",
+          "priority": "={{ $json.priority }}",
+          "notes": "=From meeting: {{ $('Code - Structure Meeting Data').item.json.meeting.title }}\\n\\nContext: {{ $json.context }}",
+          "tags": "meeting-action,{{ $('Code - Structure Meeting Data').item.json.meeting.title.toLowerCase().replace(/\\s+/g, '-') }}"
+        }
+      },
+      "id": "asana-create-task",
+      "name": "Asana - Create Action Item Task",
+      "type": "n8n-nodes-base.asana",
+      "typeVersion": 2,
+      "position": [1450, 300],
+      "credentials": {
+        "asanaOAuth2Api": {
+          "id": "18",
+          "name": "Asana OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "meetings@yourcompany.com",
+        "toEmail": "={{ $json.assignee }}",
+        "subject": "=Action Item from {{ $('Code - Structure Meeting Data').item.json.meeting.title }}",
+        "text": "=Hi,\n\nYou've been assigned an action item from today's meeting:\n\n**Task:** {{ $json.task }}\n**Priority:** {{ $json.priority }}\n**Due Date:** {{ $json.deadline }}\n\n**Context:**\n{{ $json.context }}\n\n**Meeting:** {{ $('Code - Structure Meeting Data').item.json.meeting.title }} ({{ $('Code - Structure Meeting Data').item.json.meeting.date }})\n\nThis has been added to Asana. Please update the task status as you make progress.\n\nBest,\nAutomated Meeting Assistant",
+        "options": {}
+      },
+      "id": "email-assignee",
+      "name": "Email - Notify Assignee",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1650, 300],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "title": "={{ $('Code - Structure Meeting Data').item.json.meeting.title }} - Meeting Notes",
+        "bodyContent": {
+          "type": "markdown",
+          "content": "=# {{ $('Code - Structure Meeting Data').item.json.meeting.title }}\\n\\n**Date:** {{ $('Code - Structure Meeting Data').item.json.meeting.date }}\\n**Attendees:** {{ $('Code - Structure Meeting Data').item.json.meeting.attendees.join(', ') }}\\n**Duration:** {{ $('Code - Structure Meeting Data').item.json.meeting.duration }} minutes\\n\\n---\\n\\n## Summary\\n{{ $('Code - Structure Meeting Data').item.json.analysis.summary }}\\n\\n## Key Discussion Points\\n{{ $('Code - Structure Meeting Data').item.json.analysis.discussion_points.map(p => '- ' + p).join('\\n') }}\\n\\n## Decisions Made\\n{{ $('Code - Structure Meeting Data').item.json.analysis.decisions.map(d => '- ' + d).join('\\n') }}\\n\\n## Action Items\\n{{ $('Code - Structure Meeting Data').item.json.analysis.action_items.map(a => `- [ ] **${a.task}** (${a.assignee}) - Due: ${a.deadline} - Priority: ${a.priority}`).join('\\n') }}\\n\\n## Follow-up Items\\n{{ $('Code - Structure Meeting Data').item.json.analysis.follow_ups.map(f => '- ' + f).join('\\n') }}\\n\\n## Next Meeting\\n{{ $('Code - Structure Meeting Data').item.json.analysis.next_meeting }}\\n\\n---\\n\\n## Full Transcript\\n{{ $('Code - Structure Meeting Data').item.json.transcript }}"
+        },
+        "additionalFields": {
+          "notebookId": "team-meetings-notebook"
+        }
+      },
+      "id": "notion-create-notes",
+      "name": "Notion - Save Meeting Notes",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [1250, 100],
+      "credentials": {
+        "notionApi": {
+          "id": "19",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "meetings@yourcompany.com",
+        "toEmail": "={{ $('Code - Structure Meeting Data').item.json.meeting.attendees.join(',') }}",
+        "subject": "=Meeting Summary: {{ $('Code - Structure Meeting Data').item.json.meeting.title }}",
+        "text": "=Hi team,\n\nHere's the summary from our meeting:\n\n📅 **Meeting:** {{ $('Code - Structure Meeting Data').item.json.meeting.title }}\n🕐 **Date:** {{ $('Code - Structure Meeting Data').item.json.meeting.date }}\n👥 **Attendees:** {{ $('Code - Structure Meeting Data').item.json.meeting.attendees.join(', ') }}\n\n**Summary:**\n{{ $('Code - Structure Meeting Data').item.json.analysis.summary }}\n\n**Key Decisions:**\n{{ $('Code - Structure Meeting Data').item.json.analysis.decisions.map((d, i) => `${i+1}. ${d}`).join('\\n') }}\n\n**Action Items:**\n{{ $('Code - Structure Meeting Data').item.json.analysis.action_items.map((a, i) => `${i+1}. ${a.task} (${a.assignee}) - Due: ${a.deadline}`).join('\\n') }}\n\n📝 Full notes available in Notion: {{ $('Notion - Save Meeting Notes').item.json.url }}\n\nAll action items have been automatically created in Asana and assigned.\n\nBest,\nAutomated Meeting Assistant",
+        "options": {}
+      },
+      "id": "email-summary",
+      "name": "Email - Send Meeting Summary",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1450, 100],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📝 Meeting Summary Generated\n\n*Meeting:* {{ $('Code - Structure Meeting Data').item.json.meeting.title }}\n*Action Items Created:* {{ $('Code - Structure Meeting Data').item.json.action_items.length }}\n*Decisions Made:* {{ $('Code - Structure Meeting Data').item.json.analysis.decisions.length }}\n\n*Notion Notes:* {{ $('Notion - Save Meeting Notes').item.json.url }}\n\nAll attendees notified and tasks assigned!",
+        "additionalFields": {
+          "channel": "#meetings"
+        }
+      },
+      "id": "slack-notify",
+      "name": "Slack - Meeting Processed",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 100],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, action_items_created: $('Code - Structure Meeting Data').item.json.action_items.length, notion_url: $('Notion - Save Meeting Notes').item.json.url } }}"
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 200]
+    }
+  ],
+  "connections": {
+    "Webhook - Meeting Recording": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Download Recording",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Download Recording": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Whisper - Transcribe Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Whisper - Transcribe Audio": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Analyze Meeting & Extract Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Analyze Meeting & Extract Actions": {
+      "main": [
+        [
+          {
+            "node": "Code - Structure Meeting Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Structure Meeting Data": {
+      "main": [
+        [
+          {
+            "node": "Split Action Items",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notion - Save Meeting Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Action Items": {
+      "main": [
+        [
+          {
+            "node": "Asana - Create Action Item Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Asana - Create Action Item Task": {
+      "main": [
+        [
+          {
+            "node": "Email - Notify Assignee",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notion - Save Meeting Notes": {
+      "main": [
+        [
+          {
+            "node": "Email - Send Meeting Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Send Meeting Summary": {
+      "main": [
+        [
+          {
+            "node": "Slack - Meeting Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Meeting Processed": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Notify Assignee": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Productivity",
+      "id": "15"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Meetings",
+      "id": "16"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "active": false
+}

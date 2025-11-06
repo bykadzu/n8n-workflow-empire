@@ -1,0 +1,389 @@
+{
+  "name": "Intelligent Lead Qualification & Routing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-lead-capture",
+      "name": "Webhook - Lead Capture",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "lead-qualification-hook"
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a lead qualification assistant. Analyze the lead information and provide:\n1. Lead Score (0-100)\n2. Qualification Status (Hot/Warm/Cold/Unqualified)\n3. Key insights about the lead\n4. Recommended next action\n5. Assign to sales rep based on: industry match, territory, deal size\n\nReturn response as JSON with keys: score, status, insights, next_action, assigned_rep"
+            },
+            {
+              "role": "user",
+              "content": "=Lead Information:\nName: {{ $json.body.name }}\nEmail: {{ $json.body.email }}\nCompany: {{ $json.body.company }}\nPhone: {{ $json.body.phone }}\nIndustry: {{ $json.body.industry }}\nCompany Size: {{ $json.body.company_size }}\nMessage: {{ $json.body.message }}\nBudget: {{ $json.body.budget }}\nTimeline: {{ $json.body.timeline }}\nSource: {{ $json.body.source }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "openai-qualify-lead",
+      "name": "OpenAI - Qualify Lead",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [450, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.clearbit.com/v2/companies/find?domain={{ $('Webhook - Lead Capture').item.json.body.email.split('@')[1] }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clearbitApi",
+        "options": {}
+      },
+      "id": "http-enrichment",
+      "name": "Clearbit - Enrich Company Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 500],
+      "credentials": {
+        "clearbitApi": {
+          "id": "2",
+          "name": "Clearbit API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const leadData = $('Webhook - Lead Capture').item.json.body;\nconst aiAnalysis = JSON.parse($('OpenAI - Qualify Lead').item.json.message.content);\nconst enrichment = $('Clearbit - Enrich Company Data').item.json;\n\nreturn {\n  json: {\n    lead_id: `LEAD-${Date.now()}`,\n    contact: {\n      name: leadData.name,\n      email: leadData.email,\n      phone: leadData.phone,\n      company: leadData.company\n    },\n    qualification: {\n      score: aiAnalysis.score,\n      status: aiAnalysis.status,\n      insights: aiAnalysis.insights,\n      next_action: aiAnalysis.next_action\n    },\n    enrichment: {\n      industry: enrichment.category?.industry || leadData.industry,\n      employees: enrichment.metrics?.employees || leadData.company_size,\n      revenue: enrichment.metrics?.annualRevenue,\n      location: enrichment.location,\n      tech_stack: enrichment.tech || []\n    },\n    assignment: {\n      rep: aiAnalysis.assigned_rep,\n      timestamp: new Date().toISOString()\n    },\n    source: leadData.source,\n    created_at: new Date().toISOString()\n  }\n};"
+      },
+      "id": "code-merge-data",
+      "name": "Code - Merge Lead Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.qualification.status }}",
+              "rightValue": "Hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.qualification.status }}",
+              "rightValue": "Warm",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combineOperation": "any"
+        }
+      },
+      "id": "if-qualified",
+      "name": "IF - Qualified Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "contact",
+        "additionalFields": {
+          "company": "={{ $json.contact.company }}",
+          "email": "={{ $json.contact.email }}",
+          "firstname": "={{ $json.contact.name.split(' ')[0] }}",
+          "lastname": "={{ $json.contact.name.split(' ').slice(1).join(' ') }}",
+          "phone": "={{ $json.contact.phone }}",
+          "lead_score": "={{ $json.qualification.score }}",
+          "lead_status": "={{ $json.qualification.status }}",
+          "hs_lead_source": "={{ $json.source }}"
+        }
+      },
+      "id": "hubspot-create-contact",
+      "name": "HubSpot - Create Contact",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [1050, 200],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "deal",
+        "dealName": "={{ $json.contact.company }} - {{ $json.source }}",
+        "stage": "appointmentscheduled",
+        "additionalFields": {
+          "amount": "={{ $json.enrichment.revenue ? $json.enrichment.revenue * 0.01 : 10000 }}",
+          "associatedCompany": "={{ $json.contact.company }}",
+          "dealtype": "newbusiness",
+          "pipeline": "default"
+        }
+      },
+      "id": "hubspot-create-deal",
+      "name": "HubSpot - Create Deal",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [1250, 200],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "sales@yourcompany.com",
+        "toEmail": "={{ $('Code - Merge Lead Data').item.json.assignment.rep }}@yourcompany.com",
+        "subject": "🔥 HOT Lead: {{ $('Code - Merge Lead Data').item.json.contact.company }}",
+        "text": "=New {{ $('Code - Merge Lead Data').item.json.qualification.status }} lead assigned to you!\n\nLead Details:\n- Name: {{ $('Code - Merge Lead Data').item.json.contact.name }}\n- Company: {{ $('Code - Merge Lead Data').item.json.contact.company }}\n- Email: {{ $('Code - Merge Lead Data').item.json.contact.email }}\n- Phone: {{ $('Code - Merge Lead Data').item.json.contact.phone }}\n\nQualification:\n- Score: {{ $('Code - Merge Lead Data').item.json.qualification.score }}/100\n- Status: {{ $('Code - Merge Lead Data').item.json.qualification.status }}\n\nAI Insights:\n{{ $('Code - Merge Lead Data').item.json.qualification.insights }}\n\nRecommended Action:\n{{ $('Code - Merge Lead Data').item.json.qualification.next_action }}\n\nCompany Intelligence:\n- Industry: {{ $('Code - Merge Lead Data').item.json.enrichment.industry }}\n- Employees: {{ $('Code - Merge Lead Data').item.json.enrichment.employees }}\n- Revenue: ${{ $('Code - Merge Lead Data').item.json.enrichment.revenue }}\n- Location: {{ $('Code - Merge Lead Data').item.json.enrichment.location }}\n\nACTION REQUIRED: Follow up within 1 hour!",
+        "options": {}
+      },
+      "id": "email-notify-rep",
+      "name": "Email - Notify Sales Rep",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 400],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "leads@yourcompany.com",
+        "toEmail": "={{ $('Code - Merge Lead Data').item.json.contact.email }}",
+        "subject": "Thank you for your interest!",
+        "text": "=Hi {{ $('Code - Merge Lead Data').item.json.contact.name }},\n\nThank you for reaching out! We've received your inquiry and one of our specialists will be in touch shortly.\n\nIn the meantime, feel free to check out our resources:\n- Case Studies: https://yourcompany.com/case-studies\n- Product Demo: https://yourcompany.com/demo\n\nBest regards,\nThe Team",
+        "options": {}
+      },
+      "id": "email-auto-response",
+      "name": "Email - Auto Response to Lead",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1250, 400],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=New Lead Captured but UNQUALIFIED\n\nName: {{ $('Code - Merge Lead Data').item.json.contact.name }}\nCompany: {{ $('Code - Merge Lead Data').item.json.contact.company }}\nScore: {{ $('Code - Merge Lead Data').item.json.qualification.score }}/100\nStatus: {{ $('Code - Merge Lead Data').item.json.qualification.status }}\n\nReason: {{ $('Code - Merge Lead Data').item.json.qualification.insights }}",
+        "additionalFields": {
+          "channel": "#leads-nurture"
+        }
+      },
+      "id": "slack-cold-lead",
+      "name": "Slack - Log Cold Lead",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1050, 600],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, lead_id: $('Code - Merge Lead Data').item.json.lead_id, status: $('Code - Merge Lead Data').item.json.qualification.status } }}"
+      },
+      "id": "respond-success",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1450, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Lead Capture": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Qualify Lead",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Clearbit - Enrich Company Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Qualify Lead": {
+      "main": [
+        [
+          {
+            "node": "Code - Merge Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clearbit - Enrich Company Data": {
+      "main": [
+        [
+          {
+            "node": "Code - Merge Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Merge Lead Data": {
+      "main": [
+        [
+          {
+            "node": "IF - Qualified Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Qualified Lead?": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Create Contact",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Notify Sales Rep",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Log Cold Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Create Contact": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Create Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Notify Sales Rep": {
+      "main": [
+        [
+          {
+            "node": "Email - Auto Response to Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Create Deal": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Auto Response to Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Log Cold Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Sales",
+      "id": "1"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Lead Generation",
+      "id": "3"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "active": false
+}

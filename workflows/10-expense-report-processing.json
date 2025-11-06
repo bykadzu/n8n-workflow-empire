@@ -1,0 +1,560 @@
+{
+  "name": "Expense Report Processing & Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "expense-submission",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-expense",
+      "name": "Webhook - Expense Submitted",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "expense-submission-hook"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "labelIds": ["INBOX"],
+          "search": "subject:expense OR subject:receipt has:attachment"
+        }
+      },
+      "id": "gmail-trigger",
+      "name": "Gmail - New Expense Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "6",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "extract-attachments",
+      "name": "Extract Receipt Attachments",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3.2,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "operation": "extractFromFile",
+        "filePath": "={{ $binary.data }}",
+        "options": {
+          "language": "eng"
+        }
+      },
+      "id": "ocr-extract",
+      "name": "OCR - Extract Receipt Data",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expense processing AI. Extract structured data from receipt text.\n\nExtract:\n- merchant_name\n- date (ISO format)\n- total_amount (number only)\n- currency\n- category (Meals, Travel, Lodging, Office Supplies, Software, Other)\n- line_items (array with item, price)\n- tax_amount\n- payment_method\n- location (city, country)\n\nReturn as JSON. Be precise with numbers and dates."
+            },
+            {
+              "role": "user",
+              "content": "=Extract expense data from receipt:\n\n{{ $json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "openai-parse",
+      "name": "OpenAI - Parse Receipt",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const receiptData = JSON.parse($('OpenAI - Parse Receipt').item.json.message.content);\nconst submitter = $input.item.json.body?.employee_email || $input.item.json.from;\n\nconst expenseId = `EXP-${Date.now()}`;\n\nreturn {\n  json: {\n    expense_id: expenseId,\n    employee: {\n      email: submitter,\n      name: $input.item.json.body?.employee_name || submitter.split('@')[0]\n    },\n    expense: receiptData,\n    submission: {\n      date: new Date().toISOString(),\n      method: $input.item.json.body ? 'web' : 'email'\n    },\n    status: 'pending_review'\n  }\n};"
+      },
+      "id": "code-structure",
+      "name": "Code - Structure Expense Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT expense_policy_limit, requires_approval_threshold FROM employee_expense_policies WHERE employee_email = '{{ $json.employee.email }}'",
+        "options": {}
+      },
+      "id": "postgres-policy",
+      "name": "Postgres - Get Expense Policy",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1250, 300],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expense policy compliance checker. Review the expense and determine:\n\n1. Is it compliant with policy?\n2. Is the amount reasonable for the category?\n3. Is documentation sufficient?\n4. Any red flags? (duplicate, suspicious, policy violation)\n5. Approval recommendation (Auto-Approve, Needs Review, Reject)\n6. Justification for recommendation\n\nReturn JSON: {compliant: boolean, reasonable: boolean, red_flags: [], recommendation: '', justification: ''}"
+            },
+            {
+              "role": "user",
+              "content": "=Review expense:\n\nEmployee: {{ $('Code - Structure Expense Data').item.json.employee.name }}\nCategory: {{ $('Code - Structure Expense Data').item.json.expense.category }}\nAmount: {{ $('Code - Structure Expense Data').item.json.expense.currency }} {{ $('Code - Structure Expense Data').item.json.expense.total_amount }}\nMerchant: {{ $('Code - Structure Expense Data').item.json.expense.merchant_name }}\nDate: {{ $('Code - Structure Expense Data').item.json.expense.date }}\nLocation: {{ $('Code - Structure Expense Data').item.json.expense.location }}\n\nPolicy Limit: {{ $json.expense_policy_limit }}\nApproval Threshold: {{ $json.requires_approval_threshold }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "openai-policy-check",
+      "name": "OpenAI - Check Policy Compliance",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [1450, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const expenseData = $('Code - Structure Expense Data').item.json;\nconst policyData = $('Postgres - Get Expense Policy').item.json;\nconst reviewData = JSON.parse($('OpenAI - Check Policy Compliance').item.json.message.content);\n\nreturn {\n  json: {\n    ...expenseData,\n    policy_check: reviewData,\n    needs_approval: reviewData.recommendation !== 'Auto-Approve'\n  }\n};"
+      },
+      "id": "code-merge",
+      "name": "Code - Merge Review Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.policy_check.recommendation }}",
+              "rightValue": "Auto-Approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-auto-approve",
+      "name": "IF - Auto-Approve?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "expense",
+        "amount": "={{ $json.expense.total_amount }}",
+        "category": "={{ $json.expense.category }}",
+        "additionalFields": {
+          "date": "={{ $json.expense.date }}",
+          "merchant": "={{ $json.expense.merchant_name }}",
+          "status": "approved",
+          "notes": "=Auto-approved by AI. {{ $json.policy_check.justification }}"
+        }
+      },
+      "id": "expensify-auto-approve",
+      "name": "Expensify - Auto-Approve",
+      "type": "n8n-nodes-base.expensify",
+      "typeVersion": 1,
+      "position": [2050, 200],
+      "credentials": {
+        "expensifyApi": {
+          "id": "20",
+          "name": "Expensify API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "expenses@yourcompany.com",
+        "toEmail": "={{ $json.employee.email }}",
+        "subject": "=Expense Approved: {{ $json.expense_id }}",
+        "text": "=Hi {{ $json.employee.name }},\n\nYour expense has been automatically approved!\n\n💰 Amount: {{ $json.expense.currency }} {{ $json.expense.total_amount }}\n🏪 Merchant: {{ $json.expense.merchant_name }}\n📅 Date: {{ $json.expense.date }}\n📁 Category: {{ $json.expense.category }}\n\nReimbursement will be processed in the next payroll cycle.\n\nExpense ID: {{ $json.expense_id }}",
+        "options": {}
+      },
+      "id": "email-approved",
+      "name": "Email - Expense Approved",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [2250, 200],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "expense",
+        "amount": "={{ $json.expense.total_amount }}",
+        "category": "={{ $json.expense.category }}",
+        "additionalFields": {
+          "date": "={{ $json.expense.date }}",
+          "merchant": "={{ $json.expense.merchant_name }}",
+          "status": "pending_approval",
+          "notes": "=Requires manager review. AI Review: {{ $json.policy_check.justification }}",
+          "assignedTo": "manager@yourcompany.com"
+        }
+      },
+      "id": "expensify-needs-approval",
+      "name": "Expensify - Needs Approval",
+      "type": "n8n-nodes-base.expensify",
+      "typeVersion": 1,
+      "position": [2050, 400],
+      "credentials": {
+        "expensifyApi": {
+          "id": "20",
+          "name": "Expensify API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=💼 Expense Needs Review\n\n*Employee:* {{ $json.employee.name }}\n*Amount:* {{ $json.expense.currency }} {{ $json.expense.total_amount }}\n*Category:* {{ $json.expense.category }}\n*Merchant:* {{ $json.expense.merchant_name }}\n\n*AI Recommendation:* {{ $json.policy_check.recommendation }}\n*Reason:* {{ $json.policy_check.justification }}\n\n{{ $json.policy_check.red_flags.length > 0 ? '⚠️ Red Flags:\\n' + $json.policy_check.red_flags.map(f => `• ${f}`).join('\\n') : '' }}\n\nExpense ID: {{ $json.expense_id }}",
+        "additionalFields": {
+          "channel": "#expense-approvals"
+        }
+      },
+      "id": "slack-needs-review",
+      "name": "Slack - Needs Manager Review",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [2250, 350],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "expenses@yourcompany.com",
+        "toEmail": "={{ $json.employee.email }}",
+        "subject": "=Expense Submitted for Review: {{ $json.expense_id }}",
+        "text": "=Hi {{ $json.employee.name }},\n\nYour expense has been submitted and is pending manager approval.\n\n💰 Amount: {{ $json.expense.currency }} {{ $json.expense.total_amount }}\n🏪 Merchant: {{ $json.expense.merchant_name }}\n📅 Date: {{ $json.expense.date }}\n📁 Category: {{ $json.expense.category }}\n\nYou'll receive a notification once it's reviewed.\n\nExpense ID: {{ $json.expense_id }}",
+        "options": {}
+      },
+      "id": "email-pending",
+      "name": "Email - Pending Approval",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [2250, 450],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": {
+          "__rl": true,
+          "value": "expense_reports",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "expense_id": "={{ $json.expense_id }}",
+            "employee_email": "={{ $json.employee.email }}",
+            "amount": "={{ $json.expense.total_amount }}",
+            "category": "={{ $json.expense.category }}",
+            "merchant": "={{ $json.expense.merchant_name }}",
+            "expense_date": "={{ $json.expense.date }}",
+            "status": "={{ $json.policy_check.recommendation === 'Auto-Approve' ? 'approved' : 'pending' }}",
+            "ai_recommendation": "={{ $json.policy_check.recommendation }}",
+            "submitted_at": "={{ $json.submission.date }}"
+          }
+        }
+      },
+      "id": "postgres-log",
+      "name": "Postgres - Log Expense",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2050, 600],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, expense_id: $json.expense_id, status: $json.policy_check.recommendation === 'Auto-Approve' ? 'approved' : 'pending_approval' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2450, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Expense Submitted": {
+      "main": [
+        [
+          {
+            "node": "Extract Receipt Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail - New Expense Email": {
+      "main": [
+        [
+          {
+            "node": "Extract Receipt Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Receipt Attachments": {
+      "main": [
+        [
+          {
+            "node": "OCR - Extract Receipt Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR - Extract Receipt Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Parse Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Parse Receipt": {
+      "main": [
+        [
+          {
+            "node": "Code - Structure Expense Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Structure Expense Data": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Get Expense Policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Expense Policy": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Check Policy Compliance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Check Policy Compliance": {
+      "main": [
+        [
+          {
+            "node": "Code - Merge Review Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Merge Review Data": {
+      "main": [
+        [
+          {
+            "node": "IF - Auto-Approve?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Log Expense",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Auto-Approve?": {
+      "main": [
+        [
+          {
+            "node": "Expensify - Auto-Approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Expensify - Needs Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expensify - Auto-Approve": {
+      "main": [
+        [
+          {
+            "node": "Email - Expense Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Expense Approved": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expensify - Needs Approval": {
+      "main": [
+        [
+          {
+            "node": "Slack - Needs Manager Review",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Pending Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Needs Manager Review": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Pending Approval": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Finance",
+      "id": "6"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Expenses",
+      "id": "19"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 2,
+  "active": false
+}

@@ -1,0 +1,404 @@
+{
+  "name": "Employee Onboarding Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-hire",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-new-hire",
+      "name": "Webhook - New Hire Added",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 400],
+      "webhookId": "onboarding-hook"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "email": "={{ $json.body.email }}",
+        "additionalFields": {
+          "firstName": "={{ $json.body.first_name }}",
+          "lastName": "={{ $json.body.last_name }}",
+          "department": "={{ $json.body.department }}",
+          "jobTitle": "={{ $json.body.job_title }}",
+          "startDate": "={{ $json.body.start_date }}"
+        }
+      },
+      "id": "bamboohr-create",
+      "name": "BambooHR - Create Employee Record",
+      "type": "n8n-nodes-base.bambooHr",
+      "typeVersion": 1,
+      "position": [450, 300],
+      "credentials": {
+        "bambooHrApi": {
+          "id": "16",
+          "name": "BambooHR API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "firstName": "={{ $json.body.first_name }}",
+        "lastName": "={{ $json.body.last_name }}",
+        "email": "={{ $json.body.email }}",
+        "additionalFields": {
+          "password": "={{ $json.body.temp_password }}",
+          "organizationUnit": "={{ $json.body.department }}"
+        }
+      },
+      "id": "gsuite-create-account",
+      "name": "Google Workspace - Create Account",
+      "type": "n8n-nodes-base.googleWorkspace",
+      "typeVersion": 1,
+      "position": [450, 500],
+      "credentials": {
+        "googleWorkspaceOAuth2Api": {
+          "id": "17",
+          "name": "Google Workspace OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "invite",
+        "email": "={{ $json.body.email }}",
+        "channels": "=general,{{ $json.body.department.toLowerCase() }}",
+        "additionalFields": {
+          "realName": "={{ $json.body.first_name }} {{ $json.body.last_name }}"
+        }
+      },
+      "id": "slack-invite",
+      "name": "Slack - Invite to Workspace",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [650, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "task",
+        "projectId": "onboarding-project-123",
+        "taskName": "=Onboarding: {{ $json.body.first_name }} {{ $json.body.last_name }}",
+        "additionalFields": {
+          "assignee": "hr-manager@yourcompany.com",
+          "dueDate": "={{ $json.body.start_date }}",
+          "description": "=Complete onboarding checklist for {{ $json.body.first_name }}"
+        }
+      },
+      "id": "asana-create-task",
+      "name": "Asana - Create Onboarding Task",
+      "type": "n8n-nodes-base.asana",
+      "typeVersion": 2,
+      "position": [650, 500],
+      "credentials": {
+        "asanaOAuth2Api": {
+          "id": "18",
+          "name": "Asana OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an HR onboarding specialist. Create a personalized 30-day onboarding plan based on the new hire's role and department.\n\nInclude:\n- Week 1: Orientation, systems setup, meet team\n- Week 2: Role-specific training\n- Week 3: First projects/assignments\n- Week 4: Check-ins and feedback\n\nReturn as structured JSON with: {weeks: [{week: 1, tasks: [{day: 1, task: '', owner: ''}]}]}"
+            },
+            {
+              "role": "user",
+              "content": "=Create onboarding plan for:\n\nName: {{ $json.body.first_name }} {{ $json.body.last_name }}\nRole: {{ $json.body.job_title }}\nDepartment: {{ $json.body.department }}\nStart Date: {{ $json.body.start_date }}\nManager: {{ $json.body.manager_email }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "openai-create-plan",
+      "name": "OpenAI - Create Personalized Onboarding Plan",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "hr@yourcompany.com",
+        "toEmail": "={{ $('Webhook - New Hire Added').item.json.body.email }}",
+        "subject": "=Welcome to the team, {{ $('Webhook - New Hire Added').item.json.body.first_name }}! 🎉",
+        "text": "=Hi {{ $('Webhook - New Hire Added').item.json.body.first_name }},\n\nWelcome to our team! We're thrilled to have you join us as {{ $('Webhook - New Hire Added').item.json.body.job_title }} in the {{ $('Webhook - New Hire Added').item.json.body.department }} department.\n\n🗓️ Your Start Date: {{ $('Webhook - New Hire Added').item.json.body.start_date }}\n\n📧 Your Work Email: {{ $('Webhook - New Hire Added').item.json.body.email }}\n🔑 Temporary Password: {{ $('Webhook - New Hire Added').item.json.body.temp_password }}\n(Please change this on first login)\n\n✨ What's Been Set Up For You:\n✓ Email account\n✓ Slack workspace access\n✓ HRIS profile\n✓ Personalized 30-day onboarding plan\n\n📋 Your Onboarding Plan:\nWe've created a customized onboarding journey for you! Check your Asana tasks for your detailed schedule.\n\n👤 Your Manager: {{ $('Webhook - New Hire Added').item.json.body.manager_email }}\n\nIf you have any questions before your start date, don't hesitate to reach out!\n\nLooking forward to working with you!\n\nBest regards,\nHR Team",
+        "options": {}
+      },
+      "id": "email-welcome",
+      "name": "Email - Send Welcome Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 300],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "hr@yourcompany.com",
+        "toEmail": "={{ $('Webhook - New Hire Added').item.json.body.manager_email }}",
+        "subject": "=New Team Member: {{ $('Webhook - New Hire Added').item.json.body.first_name }} {{ $('Webhook - New Hire Added').item.json.body.last_name }}",
+        "text": "=Hi,\n\nA new team member has been added to your department:\n\nName: {{ $('Webhook - New Hire Added').item.json.body.first_name }} {{ $('Webhook - New Hire Added').item.json.body.last_name }}\nRole: {{ $('Webhook - New Hire Added').item.json.body.job_title }}\nStart Date: {{ $('Webhook - New Hire Added').item.json.body.start_date }}\nEmail: {{ $('Webhook - New Hire Added').item.json.body.email }}\n\nAll systems have been set up automatically:\n✓ Email and Slack access\n✓ HRIS profile created\n✓ 30-day onboarding plan generated\n\nPlease review the onboarding plan and schedule a 1:1 for their first day.\n\nBest,\nHR Team",
+        "options": {}
+      },
+      "id": "email-manager",
+      "name": "Email - Notify Manager",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 500],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=🎉 New Team Member!\n\n*Name:* {{ $('Webhook - New Hire Added').item.json.body.first_name }} {{ $('Webhook - New Hire Added').item.json.body.last_name }}\n*Role:* {{ $('Webhook - New Hire Added').item.json.body.job_title }}\n*Department:* {{ $('Webhook - New Hire Added').item.json.body.department }}\n*Start Date:* {{ $('Webhook - New Hire Added').item.json.body.start_date }}\n\nAll onboarding tasks automated! ✅",
+        "additionalFields": {
+          "channel": "#general"
+        }
+      },
+      "id": "slack-announce",
+      "name": "Slack - Announce New Hire",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1250, 400],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, employee_email: $('Webhook - New Hire Added').item.json.body.email, message: 'Onboarding completed successfully' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1450, 400]
+    },
+    {
+      "parameters": {
+        "unit": "days",
+        "amount": 1,
+        "triggerTimes": {
+          "item": [
+            {
+              "hour": 9,
+              "minute": 0
+            }
+          ]
+        }
+      },
+      "id": "wait-first-day",
+      "name": "Wait - Until First Day",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [450, 750]
+    },
+    {
+      "parameters": {
+        "fromEmail": "hr@yourcompany.com",
+        "toEmail": "={{ $('Webhook - New Hire Added').item.json.body.email }}",
+        "subject": "=First Day Checklist - {{ $('Webhook - New Hire Added').item.json.body.first_name }}",
+        "text": "=Good morning {{ $('Webhook - New Hire Added').item.json.body.first_name }}!\n\nWelcome to your first day! Here's your checklist:\n\n☐ Log into your email and change password\n☐ Join Slack channels\n☐ Complete HR paperwork in BambooHR\n☐ 10 AM: Team introduction meeting\n☐ 2 PM: 1:1 with your manager\n☐ Review your Asana onboarding tasks\n\nYou've got this! 🚀",
+        "options": {}
+      },
+      "id": "email-first-day",
+      "name": "Email - First Day Checklist",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [650, 750],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - New Hire Added": {
+      "main": [
+        [
+          {
+            "node": "BambooHR - Create Employee Record",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Workspace - Create Account",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Wait - Until First Day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BambooHR - Create Employee Record": {
+      "main": [
+        [
+          {
+            "node": "Slack - Invite to Workspace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Workspace - Create Account": {
+      "main": [
+        [
+          {
+            "node": "Asana - Create Onboarding Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Invite to Workspace": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Create Personalized Onboarding Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Asana - Create Onboarding Task": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Create Personalized Onboarding Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Create Personalized Onboarding Plan": {
+      "main": [
+        [
+          {
+            "node": "Email - Send Welcome Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Notify Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Send Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Slack - Announce New Hire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Notify Manager": {
+      "main": [
+        [
+          {
+            "node": "Slack - Announce New Hire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Announce New Hire": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - Until First Day": {
+      "main": [
+        [
+          {
+            "node": "Email - First Day Checklist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "HR",
+      "id": "13"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Onboarding",
+      "id": "14"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "active": false
+}

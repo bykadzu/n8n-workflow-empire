@@ -1,0 +1,673 @@
+{
+  "name": "Social Media Content Generation & Scheduling",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8,
+              "daysOfWeek": [1, 3, 5]
+            }
+          ]
+        }
+      },
+      "id": "schedule-content-generation",
+      "name": "Schedule - Mon/Wed/Fri 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://newsapi.org/v2/everything",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "newsApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "AI automation OR business automation OR digital transformation"
+            },
+            {
+              "name": "sortBy",
+              "value": "publishedAt"
+            },
+            {
+              "name": "pageSize",
+              "value": "10"
+            },
+            {
+              "name": "language",
+              "value": "en"
+            }
+          ]
+        }
+      },
+      "id": "http-news-api",
+      "name": "News API - Get Industry Trends",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 200],
+      "credentials": {
+        "newsApi": {
+          "id": "11",
+          "name": "News API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://www.reddit.com/r/artificial+automation+smallbusiness+Entrepreneur/top.json?limit=10&t=week",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "http-reddit-trending",
+      "name": "Reddit - Trending Topics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT topic, engagement_rate FROM social_posts WHERE created_at >= NOW() - INTERVAL '30 days' ORDER BY engagement_rate DESC LIMIT 5",
+        "options": {}
+      },
+      "id": "postgres-top-performers",
+      "name": "Postgres - Get Top Performing Topics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [450, 600],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const newsArticles = $('News API - Get Industry Trends').item.json.articles || [];\nconst redditPosts = $('Reddit - Trending Topics').item.json.data?.children || [];\nconst topTopics = $('Postgres - Get Top Performing Topics').all().map(item => item.json);\n\nconst trendData = {\n  news_headlines: newsArticles.slice(0, 5).map(a => ({\n    title: a.title,\n    description: a.description,\n    url: a.url\n  })),\n  reddit_trends: redditPosts.slice(0, 5).map(p => ({\n    title: p.data.title,\n    score: p.data.score,\n    comments: p.data.num_comments\n  })),\n  top_performing_topics: topTopics,\n  date: new Date().toISOString().split('T')[0]\n};\n\nreturn { json: trendData };"
+      },
+      "id": "code-aggregate-trends",
+      "name": "Code - Aggregate Trend Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a social media content strategist for an AI automation company targeting SMBs.\n\nGenerate 5 diverse social media posts based on current trends. For each post provide:\n1. platform (LinkedIn, Twitter, or Instagram)\n2. post_type (educational, promotional, case_study, thought_leadership, engagement)\n3. hook (attention-grabbing first line)\n4. body (2-3 sentences, engaging and valuable)\n5. cta (clear call to action)\n6. hashtags (3-5 relevant hashtags)\n7. best_time_to_post (ISO timestamp for today/tomorrow)\n8. image_prompt (detailed DALL-E prompt for accompanying image)\n\nMake posts authentic, valuable, and conversion-focused. Return as JSON array."
+            },
+            {
+              "role": "user",
+              "content": "=Create 5 social media posts based on these trends:\n\nIndustry News:\n{{ JSON.stringify($json.news_headlines, null, 2) }}\n\nTrending Topics:\n{{ JSON.stringify($json.reddit_trends, null, 2) }}\n\nOur Top Performing Topics:\n{{ JSON.stringify($json.top_performing_topics, null, 2) }}\n\nBrand Voice: Professional yet approachable, focus on practical value for SMBs"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.8
+        }
+      },
+      "id": "openai-generate-posts",
+      "name": "OpenAI - Generate Post Ideas",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "arrayToBatch",
+        "fieldName": "posts",
+        "options": {}
+      },
+      "id": "split-posts",
+      "name": "Split Into Individual Posts",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3.2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allPosts = JSON.parse($('OpenAI - Generate Post Ideas').item.json.message.content);\n\nreturn { json: { posts: allPosts } };"
+      },
+      "id": "code-parse-posts",
+      "name": "Code - Parse Posts JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [950, 400]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "prompt": "={{ $json.image_prompt }}",
+        "options": {
+          "size": "1024x1024",
+          "quality": "hd"
+        }
+      },
+      "id": "openai-generate-image",
+      "name": "DALL-E - Generate Image",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [1250, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.data[0].url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "http-download-image",
+      "name": "HTTP - Download Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1450, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $('Split Into Individual Posts').item.json.platform }}",
+              "rightValue": "LinkedIn",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "switch-platform",
+      "name": "Switch - By Platform",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.1,
+      "position": [1650, 400]
+    },
+    {
+      "parameters": {
+        "operation": "createPost",
+        "text": "={{ $('Split Into Individual Posts').item.json.hook }}\\n\\n{{ $('Split Into Individual Posts').item.json.body }}\\n\\n{{ $('Split Into Individual Posts').item.json.cta }}\\n\\n{{ $('Split Into Individual Posts').item.json.hashtags }}",
+        "additionalFields": {
+          "mediaCategory": "image"
+        }
+      },
+      "id": "linkedin-post",
+      "name": "LinkedIn - Create Post",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [1850, 250],
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "id": "12",
+          "name": "LinkedIn OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "tweet",
+        "text": "={{ $('Split Into Individual Posts').item.json.hook }}\\n\\n{{ $('Split Into Individual Posts').item.json.body }}\\n\\n{{ $('Split Into Individual Posts').item.json.hashtags }}",
+        "additionalFields": {}
+      },
+      "id": "twitter-post",
+      "name": "Twitter - Create Tweet",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [1850, 400],
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "13",
+          "name": "Twitter OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "additionalFields": {
+          "caption": "={{ $('Split Into Individual Posts').item.json.hook }}\\n\\n{{ $('Split Into Individual Posts').item.json.body }}\\n\\n{{ $('Split Into Individual Posts').item.json.cta }}\\n\\n{{ $('Split Into Individual Posts').item.json.hashtags }}"
+        }
+      },
+      "id": "instagram-post",
+      "name": "Instagram - Create Post",
+      "type": "n8n-nodes-base.instagram",
+      "typeVersion": 1,
+      "position": [1850, 550],
+      "credentials": {
+        "instagramBasicDisplayApi": {
+          "id": "14",
+          "name": "Instagram API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": {
+          "__rl": true,
+          "value": "social_posts",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "platform": "={{ $('Split Into Individual Posts').item.json.platform }}",
+            "post_type": "={{ $('Split Into Individual Posts').item.json.post_type }}",
+            "content": "={{ $('Split Into Individual Posts').item.json.body }}",
+            "hashtags": "={{ $('Split Into Individual Posts').item.json.hashtags }}",
+            "scheduled_for": "={{ $('Split Into Individual Posts').item.json.best_time_to_post }}",
+            "status": "published",
+            "created_at": "={{ new Date().toISOString() }}"
+          }
+        }
+      },
+      "id": "postgres-log-post",
+      "name": "Postgres - Log Published Post",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2050, 400],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📱 Social Media Posts Published\n\n*Platform:* {{ $('Split Into Individual Posts').item.json.platform }}\n*Type:* {{ $('Split Into Individual Posts').item.json.post_type }}\n*Preview:* {{ $('Split Into Individual Posts').item.json.hook }}\n\nAll posts successfully scheduled!",
+        "additionalFields": {
+          "channel": "#marketing"
+        }
+      },
+      "id": "slack-notify-published",
+      "name": "Slack - Notify Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [2250, 400],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      },
+      "id": "schedule-analytics",
+      "name": "Schedule - Daily Analytics Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 900]
+    },
+    {
+      "parameters": {
+        "operation": "getProfile",
+        "returnAll": true
+      },
+      "id": "linkedin-analytics",
+      "name": "LinkedIn - Get Analytics",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [450, 850],
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "id": "12",
+          "name": "LinkedIn OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getUser",
+        "username": "yourcompany"
+      },
+      "id": "twitter-analytics",
+      "name": "Twitter - Get Analytics",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [450, 950],
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "13",
+          "name": "Twitter OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const linkedIn = $('LinkedIn - Get Analytics').item.json;\nconst twitter = $('Twitter - Get Analytics').item.json;\n\nconst report = {\n  date: new Date().toISOString().split('T')[0],\n  linkedin: {\n    followers: linkedIn.followers || 0,\n    engagement: linkedIn.engagement_rate || 0\n  },\n  twitter: {\n    followers: twitter.followers_count || 0,\n    tweets: twitter.statuses_count || 0\n  },\n  summary: `Social media update for ${new Date().toLocaleDateString()}`\n};\n\nreturn { json: report };"
+      },
+      "id": "code-analytics-report",
+      "name": "Code - Compile Analytics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 900]
+    },
+    {
+      "parameters": {
+        "message": "=📊 Daily Social Media Analytics\n\n*LinkedIn*\nFollowers: {{ $json.linkedin.followers }}\nEngagement Rate: {{ $json.linkedin.engagement }}%\n\n*Twitter*\nFollowers: {{ $json.twitter.followers }}\nTotal Tweets: {{ $json.twitter.tweets }}\n\n{{ $json.summary }}",
+        "additionalFields": {
+          "channel": "#marketing"
+        }
+      },
+      "id": "slack-analytics-report",
+      "name": "Slack - Daily Analytics Report",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [850, 900],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Mon/Wed/Fri 8 AM": {
+      "main": [
+        [
+          {
+            "node": "News API - Get Industry Trends",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reddit - Trending Topics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Get Top Performing Topics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News API - Get Industry Trends": {
+      "main": [
+        [
+          {
+            "node": "Code - Aggregate Trend Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reddit - Trending Topics": {
+      "main": [
+        [
+          {
+            "node": "Code - Aggregate Trend Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Top Performing Topics": {
+      "main": [
+        [
+          {
+            "node": "Code - Aggregate Trend Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Aggregate Trend Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Post Ideas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Generate Post Ideas": {
+      "main": [
+        [
+          {
+            "node": "Code - Parse Posts JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Parse Posts JSON": {
+      "main": [
+        [
+          {
+            "node": "Split Into Individual Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Into Individual Posts": {
+      "main": [
+        [
+          {
+            "node": "DALL-E - Generate Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DALL-E - Generate Image": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Download Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Download Image": {
+      "main": [
+        [
+          {
+            "node": "Switch - By Platform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - By Platform": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn - Create Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Twitter - Create Tweet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Instagram - Create Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn - Create Post": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Published Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twitter - Create Tweet": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Published Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram - Create Post": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Log Published Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Published Post": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Daily Analytics Check": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn - Get Analytics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Twitter - Get Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn - Get Analytics": {
+      "main": [
+        [
+          {
+            "node": "Code - Compile Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twitter - Get Analytics": {
+      "main": [
+        [
+          {
+            "node": "Code - Compile Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Compile Analytics": {
+      "main": [
+        [
+          {
+            "node": "Slack - Daily Analytics Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Marketing",
+      "id": "8"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Social Media",
+      "id": "9"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 2,
+  "active": false
+}

@@ -1,0 +1,326 @@
+{
+  "name": "Inventory & Reorder Prediction",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "Schedule - Daily 6 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT product_id, product_name, current_stock, reorder_point, avg_daily_sales, lead_time_days, last_30_days_sales, last_90_days_sales, seasonal_factor FROM inventory_view",
+        "options": {}
+      },
+      "id": "postgres-inventory",
+      "name": "Postgres - Get Inventory Data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [450, 300],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst analyzed = items.map(item => {\n  const data = item.json;\n  \n  // Calculate trend\n  const trend = data.last_30_days_sales / (data.last_90_days_sales / 3);\n  \n  // Predict future demand\n  const predictedDailySales = data.avg_daily_sales * trend * (data.seasonal_factor || 1);\n  \n  // Calculate days until stockout\n  const daysUntilStockout = data.current_stock / predictedDailySales;\n  \n  // Determine if reorder needed\n  const needsReorder = daysUntilStockout <= data.lead_time_days + 3; // 3 day buffer\n  \n  // Calculate optimal order quantity (EOQ simplified)\n  const optimalOrderQty = Math.ceil(predictedDailySales * (data.lead_time_days + 14)); // 2 weeks safety\n  \n  return {\n    json: {\n      ...data,\n      analysis: {\n        trend: trend.toFixed(2),\n        predicted_daily_sales: predictedDailySales.toFixed(2),\n        days_until_stockout: daysUntilStockout.toFixed(0),\n        needs_reorder: needsReorder,\n        optimal_order_qty: optimalOrderQty,\n        urgency: daysUntilStockout <= data.lead_time_days ? 'critical' : daysUntilStockout <= data.lead_time_days + 7 ? 'high' : 'normal'\n      }\n    }\n  };\n});\n\nreturn analyzed;"
+      },
+      "id": "code-predict-demand",
+      "name": "Code - Predict Demand & Calculate Reorders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.analysis.needs_reorder }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-needs-reorder",
+      "name": "IF - Needs Reorder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an inventory manager. Review the reorder analysis and provide a recommendation with justification."
+            },
+            {
+              "role": "user",
+              "content": "=Product: {{ $json.product_name }}\nCurrent Stock: {{ $json.current_stock }}\nPredicted Daily Sales: {{ $json.analysis.predicted_daily_sales }}\nDays Until Stockout: {{ $json.analysis.days_until_stockout }}\nLead Time: {{ $json.lead_time_days }} days\nSuggested Order Qty: {{ $json.analysis.optimal_order_qty }}\n\nShould we approve this reorder? Why?"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "openai-review",
+      "name": "OpenAI - Review Reorder Decision",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [1050, 200],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "purchaseOrder",
+        "vendor": "={{ $json.supplier_name }}",
+        "lineItems": {
+          "lineItem": [
+            {
+              "productId": "={{ $json.product_id }}",
+              "quantity": "={{ $json.analysis.optimal_order_qty }}",
+              "description": "={{ $json.product_name }}"
+            }
+          ]
+        },
+        "additionalFields": {
+          "memo": "=Auto-generated PO based on AI demand prediction. Urgency: {{ $json.analysis.urgency }}"
+        }
+      },
+      "id": "quickbooks-create-po",
+      "name": "QuickBooks - Create Purchase Order",
+      "type": "n8n-nodes-base.quickbooks",
+      "typeVersion": 1,
+      "position": [1250, 200],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "10",
+          "name": "QuickBooks OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📦 Purchase Order Created\n\n*Product:* {{ $json.product_name }}\n*Quantity:* {{ $json.analysis.optimal_order_qty }}\n*Urgency:* {{ $json.analysis.urgency }}\n*Days Until Stockout:* {{ $json.analysis.days_until_stockout }}\n\n*AI Recommendation:*\n{{ $('OpenAI - Review Reorder Decision').item.json.message.content }}\n\nPO created automatically!",
+        "additionalFields": {
+          "channel": "#inventory"
+        }
+      },
+      "id": "slack-notify-po",
+      "name": "Slack - Notify PO Created",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1450, 200],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.analysis.urgency }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-critical",
+      "name": "IF - Critical Stock Level?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1050, 400]
+    },
+    {
+      "parameters": {
+        "fromEmail": "inventory@yourcompany.com",
+        "toEmail": "purchasing@yourcompany.com",
+        "subject": "=🚨 CRITICAL: Low Stock Alert - {{ $json.product_name }}",
+        "text": "=URGENT: Critical stock level detected!\n\nProduct: {{ $json.product_name }}\nCurrent Stock: {{ $json.current_stock }}\nDays Until Stockout: {{ $json.analysis.days_until_stockout }}\n\nImmediate action required. Consider expedited shipping.",
+        "options": {}
+      },
+      "id": "email-critical-alert",
+      "name": "Email - Critical Stock Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1250, 350],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=INSERT INTO inventory_predictions (product_id, predicted_daily_sales, days_until_stockout, reorder_qty, urgency, prediction_date) VALUES ('{{ $json.product_id }}', {{ $json.analysis.predicted_daily_sales }}, {{ $json.analysis.days_until_stockout }}, {{ $json.analysis.optimal_order_qty }}, '{{ $json.analysis.urgency }}', NOW())",
+        "options": {}
+      },
+      "id": "postgres-log-prediction",
+      "name": "Postgres - Log Prediction",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 600],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Daily 6 AM": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Get Inventory Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Inventory Data": {
+      "main": [
+        [
+          {
+            "node": "Code - Predict Demand & Calculate Reorders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Predict Demand & Calculate Reorders": {
+      "main": [
+        [
+          {
+            "node": "IF - Needs Reorder?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Log Prediction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Needs Reorder?": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Review Reorder Decision",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF - Critical Stock Level?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Review Reorder Decision": {
+      "main": [
+        [
+          {
+            "node": "QuickBooks - Create Purchase Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks - Create Purchase Order": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify PO Created",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Critical Stock Level?": {
+      "main": [
+        [
+          {
+            "node": "Email - Critical Stock Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Inventory",
+      "id": "11"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Operations",
+      "id": "12"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "active": false
+}

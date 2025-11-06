@@ -1,0 +1,511 @@
+{
+  "name": "Automated Customer Support Triage & Response",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-support",
+      "name": "Webhook - Support Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "support-triage-hook"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "labelIds": ["INBOX"],
+          "includeSpamTrash": false
+        }
+      },
+      "id": "gmail-trigger",
+      "name": "Gmail Trigger - New Support Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "6",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a customer support AI assistant. Analyze support requests and:\n1. Categorize (Technical Issue, Billing, Feature Request, Bug Report, General Inquiry, Account Issue)\n2. Assess urgency (Critical, High, Medium, Low)\n3. Extract key entities (product name, error codes, dates, amounts)\n4. Determine if auto-resolvable (Yes/No)\n5. If auto-resolvable, provide response\n6. If escalation needed, suggest department and summary\n7. Detect sentiment (Angry, Frustrated, Neutral, Happy)\n\nReturn JSON: {category, urgency, entities, auto_resolvable, response, escalate_to, summary, sentiment}"
+            },
+            {
+              "role": "user",
+              "content": "=Customer: {{ $json.from || $json.body.customer_name }}\nEmail: {{ $json.email || $json.body.email }}\nSubject: {{ $json.subject || $json.body.subject }}\nMessage:\n{{ $json.body.message || $json.textPlain }}\n\nPrevious Tickets: {{ $json.body.ticket_history || 'None' }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "openai-triage",
+      "name": "OpenAI - Triage & Analyze",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [450, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst analysis = JSON.parse($('OpenAI - Triage & Analyze').item.json.message.content);\n\nreturn {\n  json: {\n    ticket_id: `TKT-${Date.now()}`,\n    customer: {\n      name: input.from || input.body?.customer_name,\n      email: input.email || input.body?.email\n    },\n    request: {\n      subject: input.subject || input.body?.subject,\n      message: input.body?.message || input.textPlain,\n      received_at: new Date().toISOString()\n    },\n    analysis: {\n      category: analysis.category,\n      urgency: analysis.urgency,\n      sentiment: analysis.sentiment,\n      entities: analysis.entities,\n      auto_resolvable: analysis.auto_resolvable\n    },\n    resolution: {\n      response: analysis.response,\n      escalate_to: analysis.escalate_to,\n      summary: analysis.summary\n    }\n  }\n};"
+      },
+      "id": "code-structure-data",
+      "name": "Code - Structure Ticket Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.analysis.auto_resolvable }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-auto-resolvable",
+      "name": "IF - Auto Resolvable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "ticketSubject": "={{ $json.request.subject }}",
+        "additionalFields": {
+          "description": "={{ $json.request.message }}",
+          "priority": "={{ $json.analysis.urgency.toLowerCase() }}",
+          "status": "solved",
+          "tags": "=auto-resolved,{{ $json.analysis.category.toLowerCase().replace(' ', '-') }}",
+          "type": "question"
+        },
+        "requesterId": "={{ $json.customer.email }}"
+      },
+      "id": "zendesk-auto-resolve",
+      "name": "Zendesk - Create & Resolve Ticket",
+      "type": "n8n-nodes-base.zendesk",
+      "typeVersion": 1,
+      "position": [1050, 250],
+      "credentials": {
+        "zendeskApi": {
+          "id": "7",
+          "name": "Zendesk API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "support@yourcompany.com",
+        "toEmail": "={{ $json.customer.email }}",
+        "subject": "=Re: {{ $json.request.subject }}",
+        "text": "=Hi {{ $json.customer.name }},\n\nThank you for reaching out!\n\n{{ $json.resolution.response }}\n\nIf you have any further questions, please don't hesitate to reply to this email.\n\nBest regards,\nCustomer Support Team\n\nTicket ID: {{ $json.ticket_id }}",
+        "options": {}
+      },
+      "id": "email-auto-response",
+      "name": "Email - Send Auto Response",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1250, 250],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "ticketSubject": "={{ $json.request.subject }}",
+        "additionalFields": {
+          "description": "={{ $json.request.message }}\n\n---\nAI Analysis:\nCategory: {{ $json.analysis.category }}\nUrgency: {{ $json.analysis.urgency }}\nSentiment: {{ $json.analysis.sentiment }}\nSummary: {{ $json.resolution.summary }}",
+          "priority": "={{ $json.analysis.urgency.toLowerCase() }}",
+          "status": "open",
+          "tags": "=needs-agent,{{ $json.analysis.category.toLowerCase().replace(' ', '-') }}",
+          "type": "problem",
+          "assigneeEmail": "={{ $json.resolution.escalate_to }}@yourcompany.com"
+        },
+        "requesterId": "={{ $json.customer.email }}"
+      },
+      "id": "zendesk-escalate",
+      "name": "Zendesk - Create & Assign Ticket",
+      "type": "n8n-nodes-base.zendesk",
+      "typeVersion": 1,
+      "position": [1050, 550],
+      "credentials": {
+        "zendeskApi": {
+          "id": "7",
+          "name": "Zendesk API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=🎫 New Support Ticket Assigned\n\n*Ticket:* {{ $json.ticket_id }}\n*Customer:* {{ $json.customer.name }} ({{ $json.customer.email }})\n*Category:* {{ $json.analysis.category }}\n*Urgency:* {{ $json.analysis.urgency }}\n*Sentiment:* {{ $json.analysis.sentiment }}\n\n*Summary:*\n{{ $json.resolution.summary }}\n\n*Assigned to:* {{ $json.resolution.escalate_to }}",
+        "additionalFields": {
+          "channel": "#support-team"
+        }
+      },
+      "id": "slack-notify-team",
+      "name": "Slack - Notify Support Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1250, 550],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.analysis.urgency }}",
+              "rightValue": "Critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-critical",
+      "name": "IF - Critical Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 550]
+    },
+    {
+      "parameters": {
+        "content": "=🚨 CRITICAL Support Issue\n\nTicket: {{ $json.ticket_id }}\nCustomer: {{ $json.customer.name }}\nCategory: {{ $json.analysis.category }}\nSentiment: {{ $json.analysis.sentiment }}\n\nSummary: {{ $json.resolution.summary }}\n\n@channel - Immediate attention required!",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C123456",
+          "mode": "id"
+        },
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "slack-critical-alert",
+      "name": "Slack - Critical Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 450],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "phoneNumber": "+1234567890",
+        "message": "=CRITICAL SUPPORT ISSUE\nTicket: {{ $json.ticket_id }}\nCustomer: {{ $json.customer.name }}\nCheck Slack immediately!",
+        "options": {}
+      },
+      "id": "sms-manager-alert",
+      "name": "SMS - Alert Manager",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [1650, 650],
+      "credentials": {
+        "twilioApi": {
+          "id": "8",
+          "name": "Twilio API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": {
+          "__rl": true,
+          "value": "support_tickets",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $json.ticket_id }}",
+            "customer_email": "={{ $json.customer.email }}",
+            "category": "={{ $json.analysis.category }}",
+            "urgency": "={{ $json.analysis.urgency }}",
+            "sentiment": "={{ $json.analysis.sentiment }}",
+            "auto_resolved": "={{ $json.analysis.auto_resolvable === 'Yes' }}",
+            "created_at": "={{ $json.request.received_at }}"
+          }
+        }
+      },
+      "id": "postgres-log",
+      "name": "Postgres - Log Ticket",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1050, 750],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, ticket_id: $json.ticket_id, status: $json.analysis.auto_resolvable === 'Yes' ? 'resolved' : 'escalated' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 400]
+    }
+  ],
+  "connections": {
+    "Webhook - Support Request": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Triage & Analyze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Trigger - New Support Email": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Triage & Analyze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Triage & Analyze": {
+      "main": [
+        [
+          {
+            "node": "Code - Structure Ticket Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Structure Ticket Data": {
+      "main": [
+        [
+          {
+            "node": "IF - Auto Resolvable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Auto Resolvable?": {
+      "main": [
+        [
+          {
+            "node": "Zendesk - Create & Resolve Ticket",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Log Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Zendesk - Create & Assign Ticket",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Log Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zendesk - Create & Resolve Ticket": {
+      "main": [
+        [
+          {
+            "node": "Email - Send Auto Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Send Auto Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zendesk - Create & Assign Ticket": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify Support Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Notify Support Team": {
+      "main": [
+        [
+          {
+            "node": "IF - Critical Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Critical Issue?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Critical Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "SMS - Alert Manager",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Critical Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SMS - Alert Manager": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Log Ticket": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Support",
+      "id": "4"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Customer Service",
+      "id": "5"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 2,
+  "active": false
+}

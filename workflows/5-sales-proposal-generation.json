@@ -1,0 +1,471 @@
+{
+  "name": "Sales Proposal & Contract Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-proposal",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook - Proposal Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "proposal-gen-hook"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "resource": "deal",
+        "dealId": "={{ $json.body.deal_id }}"
+      },
+      "id": "hubspot-get-deal",
+      "name": "HubSpot - Get Deal Data",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [450, 200],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "resource": "contact",
+        "contactId": "={{ $json.body.contact_id }}"
+      },
+      "id": "hubspot-get-contact",
+      "name": "HubSpot - Get Contact Data",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [450, 400],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert proposal writer. Create a compelling, professional business proposal based on the deal and contact information.\n\nGenerate sections:\n1. Executive Summary (2-3 paragraphs highlighting key value)\n2. Client Challenges (based on notes)\n3. Proposed Solution (detailed, tailored to their needs)\n4. Implementation Timeline (realistic phases)\n5. Investment & ROI (clear pricing, expected returns)\n6. Why Choose Us (3-4 key differentiators)\n7. Next Steps\n\nReturn as structured markdown."
+            },
+            {
+              "role": "user",
+              "content": "=Create proposal for:\n\nClient: {{ $('HubSpot - Get Contact Data').item.json.properties.firstname }} {{ $('HubSpot - Get Contact Data').item.json.properties.lastname }}\nCompany: {{ $('HubSpot - Get Contact Data').item.json.properties.company }}\nEmail: {{ $('HubSpot - Get Contact Data').item.json.properties.email }}\nIndustry: {{ $('HubSpot - Get Contact Data').item.json.properties.industry }}\n\nDeal Information:\nName: {{ $('HubSpot - Get Deal Data').item.json.properties.dealname }}\nAmount: ${{ $('HubSpot - Get Deal Data').item.json.properties.amount }}\nStage: {{ $('HubSpot - Get Deal Data').item.json.properties.dealstage }}\nNotes: {{ $('HubSpot - Get Deal Data').item.json.properties.notes }}\n\nServices Requested: {{ $json.body.services }}\nProposal Type: {{ $json.body.proposal_type }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "openai-generate-proposal",
+      "name": "OpenAI - Generate Proposal",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [650, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "documentName": "=Proposal - {{ $('HubSpot - Get Contact Data').item.json.properties.company }} - {{ new Date().toISOString().split('T')[0] }}",
+        "templateId": "proposal-template-001",
+        "fields": {
+          "field": [
+            {
+              "name": "client_name",
+              "value": "={{ $('HubSpot - Get Contact Data').item.json.properties.firstname }} {{ $('HubSpot - Get Contact Data').item.json.properties.lastname }}"
+            },
+            {
+              "name": "company_name",
+              "value": "={{ $('HubSpot - Get Contact Data').item.json.properties.company }}"
+            },
+            {
+              "name": "proposal_content",
+              "value": "={{ $('OpenAI - Generate Proposal').item.json.message.content }}"
+            },
+            {
+              "name": "total_amount",
+              "value": "={{ $('HubSpot - Get Deal Data').item.json.properties.amount }}"
+            },
+            {
+              "name": "date",
+              "value": "={{ new Date().toLocaleDateString() }}"
+            }
+          ]
+        }
+      },
+      "id": "pandadoc-create",
+      "name": "PandaDoc - Create Document",
+      "type": "n8n-nodes-base.pandaDoc",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "pandaDocApi": {
+          "id": "15",
+          "name": "PandaDoc API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "documentId": "={{ $json.id }}",
+        "recipient": "={{ $('HubSpot - Get Contact Data').item.json.properties.email }}",
+        "message": "=Hi {{ $('HubSpot - Get Contact Data').item.json.properties.firstname }},\\n\\nPlease find attached our proposal for {{ $('HubSpot - Get Deal Data').item.json.properties.dealname }}.\\n\\nWe're excited about the opportunity to work together!\\n\\nBest regards,\\nSales Team"
+      },
+      "id": "pandadoc-send",
+      "name": "PandaDoc - Send for Signature",
+      "type": "n8n-nodes-base.pandaDoc",
+      "typeVersion": 1,
+      "position": [1050, 300],
+      "credentials": {
+        "pandaDocApi": {
+          "id": "15",
+          "name": "PandaDoc API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "resource": "deal",
+        "dealId": "={{ $('HubSpot - Get Deal Data').item.json.id }}",
+        "updateFields": {
+          "stageId": "proposalsent",
+          "customProperties": {
+            "property": [
+              {
+                "name": "proposal_sent_date",
+                "value": "={{ new Date().toISOString() }}"
+              },
+              {
+                "name": "proposal_link",
+                "value": "={{ $('PandaDoc - Send for Signature').item.json.link }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "hubspot-update-deal",
+      "name": "HubSpot - Update Deal Stage",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [1250, 300],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "sales@yourcompany.com",
+        "toEmail": "={{ $('HubSpot - Get Contact Data').item.json.properties.email }}",
+        "subject": "=Your Custom Proposal - {{ $('HubSpot - Get Deal Data').item.json.properties.dealname }}",
+        "text": "=Hi {{ $('HubSpot - Get Contact Data').item.json.properties.firstname }},\n\nThank you for considering our services! I've prepared a customized proposal tailored specifically for {{ $('HubSpot - Get Contact Data').item.json.properties.company }}.\n\n📄 View and sign your proposal here:\n{{ $('PandaDoc - Send for Signature').item.json.link }}\n\nThe proposal includes:\n✓ Detailed solution overview\n✓ Implementation timeline\n✓ Transparent pricing & ROI projections\n✓ Case studies from similar clients\n\nI'm available to discuss any questions you may have. Would you be open to a quick call this week?\n\nLooking forward to partnering with you!\n\nBest regards,\nSales Team\n\nP.S. This proposal is valid for 30 days.",
+        "options": {
+          "ccEmail": "sales-team@yourcompany.com"
+        }
+      },
+      "id": "email-notify-client",
+      "name": "Email - Notify Client",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1250, 500],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📝 Proposal Sent!\n\n*Client:* {{ $('HubSpot - Get Contact Data').item.json.properties.firstname }} {{ $('HubSpot - Get Contact Data').item.json.properties.lastname }}\n*Company:* {{ $('HubSpot - Get Contact Data').item.json.properties.company }}\n*Deal:* {{ $('HubSpot - Get Deal Data').item.json.properties.dealname }}\n*Amount:* ${{ $('HubSpot - Get Deal Data').item.json.properties.amount }}\n\n*Proposal Link:* {{ $('PandaDoc - Send for Signature').item.json.link }}\n\nAI-generated and sent automatically!",
+        "additionalFields": {
+          "channel": "#sales"
+        }
+      },
+      "id": "slack-notify-team",
+      "name": "Slack - Notify Sales Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1450, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, proposal_id: $('PandaDoc - Create Document').item.json.id, link: $('PandaDoc - Send for Signature').item.json.link } }}"
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1650, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "proposal-signed",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-signed",
+      "name": "Webhook - Document Signed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 800],
+      "webhookId": "proposal-signed-hook"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "resource": "deal",
+        "dealId": "={{ $json.body.deal_id }}",
+        "updateFields": {
+          "stageId": "closedwon",
+          "customProperties": {
+            "property": [
+              {
+                "name": "contract_signed_date",
+                "value": "={{ new Date().toISOString() }}"
+              },
+              {
+                "name": "closedate",
+                "value": "={{ new Date().toISOString() }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "hubspot-won-deal",
+      "name": "HubSpot - Mark Deal Won",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [450, 800],
+      "credentials": {
+        "hubspotApi": {
+          "id": "3",
+          "name": "HubSpot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "=🎉 DEAL CLOSED!\n\n*Client:* {{ $json.body.client_name }}\n*Company:* {{ $json.body.company_name }}\n*Deal Amount:* ${{ $json.body.amount }}\n*Contract:* Signed ✅\n\n@sales-team Great work!",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C123456",
+          "mode": "id"
+        }
+      },
+      "id": "slack-celebrate",
+      "name": "Slack - Celebrate Win!",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [650, 800],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, status: 'deal_won' } }}"
+      },
+      "id": "respond-signed",
+      "name": "Respond - Signed Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [850, 800]
+    }
+  ],
+  "connections": {
+    "Webhook - Proposal Request": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Get Deal Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HubSpot - Get Contact Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Get Deal Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Get Contact Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Generate Proposal": {
+      "main": [
+        [
+          {
+            "node": "PandaDoc - Create Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PandaDoc - Create Document": {
+      "main": [
+        [
+          {
+            "node": "PandaDoc - Send for Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PandaDoc - Send for Signature": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Update Deal Stage",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email - Notify Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Update Deal Stage": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify Sales Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Notify Sales Team": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Document Signed": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Mark Deal Won",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Mark Deal Won": {
+      "main": [
+        [
+          {
+            "node": "Slack - Celebrate Win!",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack - Celebrate Win!": {
+      "main": [
+        [
+          {
+            "node": "Respond - Signed Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Sales",
+      "id": "1"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Proposals",
+      "id": "10"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 2,
+  "active": false
+}

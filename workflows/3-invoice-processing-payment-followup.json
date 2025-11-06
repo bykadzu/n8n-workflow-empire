@@ -1,0 +1,623 @@
+{
+  "name": "Invoice Processing & Payment Follow-up",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "filters": {
+          "labelIds": ["INBOX"],
+          "search": "subject:(invoice OR bill) has:attachment"
+        }
+      },
+      "id": "gmail-invoice-trigger",
+      "name": "Gmail - New Invoice Received",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "6",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "merge-attachments",
+      "name": "Item Lists - Extract Attachments",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3.2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "operation": "extractFromFile",
+        "filePath": "={{ $json.attachment }}",
+        "options": {
+          "language": "eng"
+        }
+      },
+      "id": "ocr-extract",
+      "name": "OCR - Extract Invoice Data",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an invoice processing assistant. Extract structured data from invoice text:\n\nReturn JSON with:\n- invoice_number\n- vendor_name\n- vendor_email\n- invoice_date (ISO format)\n- due_date (ISO format)\n- total_amount (number)\n- currency\n- line_items (array with description, quantity, unit_price, total)\n- tax_amount\n- payment_terms\n- purchase_order_number (if exists)\n\nBe precise with numbers and dates."
+            },
+            {
+              "role": "user",
+              "content": "=Extract invoice data from:\n\n{{ $json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "openai-parse-invoice",
+      "name": "OpenAI - Parse Invoice Data",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const invoiceData = JSON.parse($('OpenAI - Parse Invoice Data').item.json.message.content);\nconst emailData = $('Gmail - New Invoice Received').item.json;\n\n// Calculate days until due\nconst dueDate = new Date(invoiceData.due_date);\nconst today = new Date();\nconst daysUntilDue = Math.floor((dueDate - today) / (1000 * 60 * 60 * 24));\n\nreturn {\n  json: {\n    invoice: invoiceData,\n    metadata: {\n      received_from: emailData.from,\n      received_date: new Date().toISOString(),\n      email_subject: emailData.subject,\n      days_until_due: daysUntilDue,\n      status: daysUntilDue < 0 ? 'overdue' : daysUntilDue < 7 ? 'due_soon' : 'pending'\n    }\n  }\n};"
+      },
+      "id": "code-structure-invoice",
+      "name": "Code - Structure Invoice Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.invoice.purchase_order_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-has-po",
+      "name": "IF - Has PO Number?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "resource": "purchaseOrder",
+        "filters": {
+          "poNumber": "={{ $json.invoice.purchase_order_number }}"
+        }
+      },
+      "id": "quickbooks-find-po",
+      "name": "QuickBooks - Find PO",
+      "type": "n8n-nodes-base.quickbooks",
+      "typeVersion": 1,
+      "position": [1450, 200],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "10",
+          "name": "QuickBooks OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $('QuickBooks - Find PO').item.json.totalAmount }}",
+              "rightValue": "={{ $('Code - Structure Invoice Data').item.json.invoice.total_amount }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-amounts-match",
+      "name": "IF - Amounts Match?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1650, 200]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "resource": "bill",
+        "vendorRef": "={{ $('Code - Structure Invoice Data').item.json.invoice.vendor_name }}",
+        "lineItems": {
+          "lineItem": "={{ $('Code - Structure Invoice Data').item.json.invoice.line_items }}"
+        },
+        "additionalFields": {
+          "dueDate": "={{ $('Code - Structure Invoice Data').item.json.invoice.due_date }}",
+          "docNumber": "={{ $('Code - Structure Invoice Data').item.json.invoice.invoice_number }}",
+          "txnDate": "={{ $('Code - Structure Invoice Data').item.json.invoice.invoice_date }}"
+        }
+      },
+      "id": "quickbooks-create-bill",
+      "name": "QuickBooks - Create Bill (Auto-Approved)",
+      "type": "n8n-nodes-base.quickbooks",
+      "typeVersion": 1,
+      "position": [1850, 150],
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "10",
+          "name": "QuickBooks OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=✅ Invoice Auto-Processed\n\n*Invoice:* {{ $('Code - Structure Invoice Data').item.json.invoice.invoice_number }}\n*Vendor:* {{ $('Code - Structure Invoice Data').item.json.invoice.vendor_name }}\n*Amount:* {{ $('Code - Structure Invoice Data').item.json.invoice.currency }} {{ $('Code - Structure Invoice Data').item.json.invoice.total_amount }}\n*Due Date:* {{ $('Code - Structure Invoice Data').item.json.invoice.due_date }}\n*Status:* Matched to PO and auto-approved",
+        "additionalFields": {
+          "channel": "#accounting"
+        }
+      },
+      "id": "slack-auto-approved",
+      "name": "Slack - Notify Auto-Approved",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [2050, 150],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=⚠️ Invoice Requires Review\n\n*Invoice:* {{ $('Code - Structure Invoice Data').item.json.invoice.invoice_number }}\n*Vendor:* {{ $('Code - Structure Invoice Data').item.json.invoice.vendor_name }}\n*Amount:* {{ $('Code - Structure Invoice Data').item.json.invoice.currency }} {{ $('Code - Structure Invoice Data').item.json.invoice.total_amount }}\n*Due Date:* {{ $('Code - Structure Invoice Data').item.json.invoice.due_date }}\n*Issue:* Amount mismatch with PO\n\nPlease review in accounting system.",
+        "additionalFields": {
+          "channel": "#accounting"
+        }
+      },
+      "id": "slack-needs-review",
+      "name": "Slack - Needs Review",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1850, 250],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📋 Invoice - No PO Found\n\n*Invoice:* {{ $json.invoice.invoice_number }}\n*Vendor:* {{ $json.invoice.vendor_name }}\n*Amount:* {{ $json.invoice.currency }} {{ $json.invoice.total_amount }}\n*Due Date:* {{ $json.invoice.due_date }}\n\nManual review required - no matching PO.",
+        "additionalFields": {
+          "channel": "#accounting"
+        }
+      },
+      "id": "slack-no-po",
+      "name": "Slack - No PO Found",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1450, 400],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily-check",
+      "name": "Schedule - Daily Payment Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 700]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM bills WHERE status = 'unpaid' AND due_date <= NOW() + INTERVAL '7 days'",
+        "options": {}
+      },
+      "id": "postgres-unpaid-bills",
+      "name": "Postgres - Get Unpaid Bills",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [450, 700],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst categorized = items.map(item => {\n  const bill = item.json;\n  const dueDate = new Date(bill.due_date);\n  const today = new Date();\n  const daysOverdue = Math.floor((today - dueDate) / (1000 * 60 * 60 * 24));\n  \n  let reminderType;\n  let urgency;\n  \n  if (daysOverdue > 30) {\n    reminderType = 'severely_overdue';\n    urgency = 'high';\n  } else if (daysOverdue > 0) {\n    reminderType = 'overdue';\n    urgency = 'medium';\n  } else if (daysOverdue >= -3) {\n    reminderType = 'due_very_soon';\n    urgency = 'medium';\n  } else {\n    reminderType = 'due_soon';\n    urgency = 'low';\n  }\n  \n  return {\n    json: {\n      ...bill,\n      days_overdue: daysOverdue,\n      reminder_type: reminderType,\n      urgency: urgency\n    }\n  };\n});\n\nreturn categorized;"
+      },
+      "id": "code-categorize-bills",
+      "name": "Code - Categorize Bills",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 700]
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a professional payment reminder assistant. Generate a polite but firm payment reminder email based on the bill status.\n\nFor 'due_soon': Friendly reminder\nFor 'due_very_soon': Urgent reminder\nFor 'overdue': Firm reminder mentioning late fees\nFor 'severely_overdue': Final notice before collections\n\nInclude invoice number, amount, and due date. Be professional and maintain good vendor relationships."
+            },
+            {
+              "role": "user",
+              "content": "=Create payment reminder:\n\nVendor: {{ $json.vendor_name }}\nInvoice: {{ $json.invoice_number }}\nAmount: {{ $json.currency }} {{ $json.amount }}\nDue Date: {{ $json.due_date }}\nDays Overdue: {{ $json.days_overdue }}\nReminder Type: {{ $json.reminder_type }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "openai-generate-reminder",
+      "name": "OpenAI - Generate Reminder Email",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 700],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "accounts-payable@yourcompany.com",
+        "toEmail": "={{ $('Code - Categorize Bills').item.json.vendor_email }}",
+        "subject": "=Payment Reminder: Invoice {{ $('Code - Categorize Bills').item.json.invoice_number }}",
+        "text": "={{ $json.message.content }}",
+        "options": {
+          "ccEmail": "accounting@yourcompany.com"
+        }
+      },
+      "id": "email-send-reminder",
+      "name": "Email - Send Payment Reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 700],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE bills SET last_reminder_sent = NOW(), reminder_count = reminder_count + 1 WHERE invoice_number = '{{ $('Code - Categorize Bills').item.json.invoice_number }}'",
+        "options": {}
+      },
+      "id": "postgres-update-reminder",
+      "name": "Postgres - Update Reminder Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1250, 700],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $('Code - Categorize Bills').item.json.urgency }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-high-urgency",
+      "name": "IF - High Urgency?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 700]
+    },
+    {
+      "parameters": {
+        "content": "=🚨 Severely Overdue Invoice\n\n*Vendor:* {{ $('Code - Categorize Bills').item.json.vendor_name }}\n*Invoice:* {{ $('Code - Categorize Bills').item.json.invoice_number }}\n*Amount:* {{ $('Code - Categorize Bills').item.json.currency }} {{ $('Code - Categorize Bills').item.json.amount }}\n*Days Overdue:* {{ $('Code - Categorize Bills').item.json.days_overdue }}\n\nPayment reminder sent. Consider escalation.",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C123456",
+          "mode": "id"
+        }
+      },
+      "id": "slack-escalate",
+      "name": "Slack - Escalate to CFO",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 650],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail - New Invoice Received": {
+      "main": [
+        [
+          {
+            "node": "Item Lists - Extract Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Item Lists - Extract Attachments": {
+      "main": [
+        [
+          {
+            "node": "OCR - Extract Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR - Extract Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Parse Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Parse Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Code - Structure Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Structure Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "IF - Has PO Number?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Has PO Number?": {
+      "main": [
+        [
+          {
+            "node": "QuickBooks - Find PO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - No PO Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks - Find PO": {
+      "main": [
+        [
+          {
+            "node": "IF - Amounts Match?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Amounts Match?": {
+      "main": [
+        [
+          {
+            "node": "QuickBooks - Create Bill (Auto-Approved)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks - Create Bill (Auto-Approved)": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify Auto-Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Daily Payment Check": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Get Unpaid Bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Unpaid Bills": {
+      "main": [
+        [
+          {
+            "node": "Code - Categorize Bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Categorize Bills": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Generate Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Email - Send Payment Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Send Payment Reminder": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Update Reminder Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Update Reminder Log": {
+      "main": [
+        [
+          {
+            "node": "IF - High Urgency?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - High Urgency?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Escalate to CFO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Finance",
+      "id": "6"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Accounting",
+      "id": "7"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 2,
+  "active": false
+}

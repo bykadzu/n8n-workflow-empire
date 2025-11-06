@@ -1,0 +1,511 @@
+{
+  "name": "Competitive Intelligence Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8,
+              "daysOfWeek": [1]
+            }
+          ]
+        }
+      },
+      "id": "schedule-weekly",
+      "name": "Schedule - Every Monday 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT company_name, website_url, social_media_urls, keywords FROM competitors WHERE active = true",
+        "options": {}
+      },
+      "id": "postgres-competitors",
+      "name": "Postgres - Get Competitor List",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [450, 300],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "http-scrape-website",
+      "name": "HTTP - Scrape Competitor Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 200]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website_url }}/pricing",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "http-scrape-pricing",
+      "name": "HTTP - Scrape Pricing Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website_url }}/blog",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "http-scrape-blog",
+      "name": "HTTP - Scrape Blog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 400],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Postgres - Get Competitor List').item.json.company_name }} AND (product launch OR new feature OR pricing OR funding)",
+        "additionalFields": {
+          "from": "={{ new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() }}",
+          "pageSize": 5
+        }
+      },
+      "id": "news-api",
+      "name": "News API - Recent News",
+      "type": "n8n-nodes-base.newsApi",
+      "typeVersion": 1,
+      "position": [650, 500],
+      "credentials": {
+        "newsApi": {
+          "id": "11",
+          "name": "News API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a competitive intelligence analyst. Analyze competitor data and provide insights.\n\nExtract and summarize:\n1. **Key Changes** (new products, features, messaging changes)\n2. **Pricing Analysis** (any pricing info found, comparison to last week if available)\n3. **Marketing Strategy** (messaging, positioning, target audience)\n4. **Recent News** (launches, funding, partnerships)\n5. **Strengths** (what they do well)\n6. **Weaknesses/Opportunities** (gaps we can exploit)\n7. **Threat Level** (Low/Medium/High with justification)\n\nReturn as JSON: {key_changes: [], pricing_summary: '', marketing_strategy: '', recent_news: [], strengths: [], weaknesses: [], threat_level: '', recommendations: []}"
+            },
+            {
+              "role": "user",
+              "content": "=Analyze competitor: {{ $('Postgres - Get Competitor List').item.json.company_name }}\n\n**Website Content:**\n{{ $('HTTP - Scrape Competitor Website').item.json.slice(0, 3000) }}\n\n**Pricing Page:**\n{{ $('HTTP - Scrape Pricing Page').item.json?.slice(0, 2000) || 'Not available' }}\n\n**Blog Content:**\n{{ $('HTTP - Scrape Blog').item.json?.slice(0, 2000) || 'Not available' }}\n\n**Recent News:**\n{{ JSON.stringify($('News API - Recent News').item.json.articles?.slice(0, 3) || [], null, 2) }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "openai-analyze",
+      "name": "OpenAI - Analyze Competitor Intelligence",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const competitor = $('Postgres - Get Competitor List').item.json;\nconst analysis = JSON.parse($('OpenAI - Analyze Competitor Intelligence').item.json.message.content);\n\nreturn {\n  json: {\n    competitor: {\n      name: competitor.company_name,\n      website: competitor.website_url\n    },\n    analysis: analysis,\n    report_date: new Date().toISOString(),\n    week_number: Math.ceil((new Date() - new Date(new Date().getFullYear(), 0, 1)) / (7 * 24 * 60 * 60 * 1000))\n  }\n};"
+      },
+      "id": "code-structure-report",
+      "name": "Code - Structure Intelligence Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": {
+          "__rl": true,
+          "value": "competitor_intelligence",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "competitor_name": "={{ $json.competitor.name }}",
+            "analysis_json": "={{ JSON.stringify($json.analysis) }}",
+            "threat_level": "={{ $json.analysis.threat_level }}",
+            "report_date": "={{ $json.report_date }}",
+            "week_number": "={{ $json.week_number }}"
+          }
+        }
+      },
+      "id": "postgres-save-intel",
+      "name": "Postgres - Save Intelligence Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1250, 300],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {},
+          "conditions": [
+            {
+              "leftValue": "={{ $('Code - Structure Intelligence Report').item.json.analysis.threat_level }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "if-high-threat",
+      "name": "IF - High Threat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "content": "=🚨 HIGH THREAT ALERT: {{ $('Code - Structure Intelligence Report').item.json.competitor.name }}\n\n*Threat Level:* {{ $('Code - Structure Intelligence Report').item.json.analysis.threat_level }}\n\n*Key Changes:*\n{{ $('Code - Structure Intelligence Report').item.json.analysis.key_changes.map(c => `• ${c}`).join('\\n') }}\n\n*Recommended Actions:*\n{{ $('Code - Structure Intelligence Report').item.json.analysis.recommendations.map(r => `• ${r}`).join('\\n') }}\n\n@leadership Immediate review recommended!",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C123456",
+          "mode": "id"
+        }
+      },
+      "id": "slack-high-threat",
+      "name": "Slack - Alert High Threat",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 200],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT competitor_name, threat_level, analysis_json FROM competitor_intelligence WHERE week_number = (SELECT MAX(week_number) FROM competitor_intelligence) ORDER BY CASE threat_level WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 END",
+        "options": {}
+      },
+      "id": "postgres-weekly-summary",
+      "name": "Postgres - Get Weekly Summary",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [450, 700],
+      "credentials": {
+        "postgres": {
+          "id": "9",
+          "name": "Postgres Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "messageText",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a strategic analyst. Create an executive summary of competitive intelligence for the week.\n\nProvide:\n1. **Overall Market Summary** (2-3 sentences)\n2. **Key Threats** (ranked by severity)\n3. **Opportunities Identified** (where competitors are weak)\n4. **Strategic Recommendations** (3-5 actionable items)\n5. **Watch List** (competitors needing closer monitoring)\n\nBe concise and actionable. Focus on strategic implications."
+            },
+            {
+              "role": "user",
+              "content": "=Create weekly competitive intelligence summary:\n\n{{ JSON.stringify($input.all().map(item => ({\n  competitor: item.json.competitor_name,\n  threat_level: item.json.threat_level,\n  analysis: JSON.parse(item.json.analysis_json)\n})), null, 2) }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "id": "openai-weekly-summary",
+      "name": "OpenAI - Create Weekly Summary",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [650, 700],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "intelligence@yourcompany.com",
+        "toEmail": "leadership@yourcompany.com",
+        "subject": "=Weekly Competitive Intelligence Report - Week {{ Math.ceil((new Date() - new Date(new Date().getFullYear(), 0, 1)) / (7 * 24 * 60 * 60 * 1000)) }}",
+        "text": "=# Weekly Competitive Intelligence Report\n\n{{ $json.message.content }}\n\n---\n\nDetailed competitor reports available in the database.\n\nThis report was automatically generated by AI competitive intelligence monitoring.",
+        "options": {
+          "ccEmail": "product@yourcompany.com,sales@yourcompany.com"
+        }
+      },
+      "id": "email-weekly-report",
+      "name": "Email - Send Weekly Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [850, 700],
+      "credentials": {
+        "smtp": {
+          "id": "4",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "=📊 Weekly Competitive Intelligence Report Ready\n\nWeek {{ Math.ceil((new Date() - new Date(new Date().getFullYear(), 0, 1)) / (7 * 24 * 60 * 60 * 1000)) }} analysis complete!\n\nReport emailed to leadership team.",
+        "additionalFields": {
+          "channel": "#strategy"
+        }
+      },
+      "id": "slack-report-sent",
+      "name": "Slack - Report Sent",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1050, 700],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule - Every Monday 8 AM": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Get Competitor List",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Postgres - Get Weekly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Competitor List": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Scrape Competitor Website",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP - Scrape Pricing Page",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP - Scrape Blog",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "News API - Recent News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Scrape Competitor Website": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Analyze Competitor Intelligence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Scrape Pricing Page": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Analyze Competitor Intelligence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Scrape Blog": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Analyze Competitor Intelligence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News API - Recent News": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Analyze Competitor Intelligence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Analyze Competitor Intelligence": {
+      "main": [
+        [
+          {
+            "node": "Code - Structure Intelligence Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Structure Intelligence Report": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Save Intelligence Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Save Intelligence Report": {
+      "main": [
+        [
+          {
+            "node": "IF - High Threat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - High Threat?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Alert High Threat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Get Weekly Summary": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Create Weekly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Create Weekly Summary": {
+      "main": [
+        [
+          {
+            "node": "Email - Send Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Send Weekly Report": {
+      "main": [
+        [
+          {
+            "node": "Slack - Report Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Strategy",
+      "id": "17"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Intelligence",
+      "id": "18"
+    }
+  ],
+  "meta": {
+    "instanceId": "n8n-workflow-empire"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "active": false
+}
